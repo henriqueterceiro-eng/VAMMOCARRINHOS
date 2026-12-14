@@ -1,0 +1,228 @@
+/* Management uses authenticated, server-scoped data. No GPS or assignment data
+ * is persisted in the browser. A retry always keeps the same operation ID. */
+(function () {
+  const $ = id => document.getElementById(id);
+  const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+  const state = { devices: [], people: [], actor: null, bases: [], credential: '', loading: null, loaded: false, error: '', pending: new Map(), submitting: false, authRendered: false, generation: 0 };
+  const labels = { assigned: 'Com responsável', awaiting_return: 'Aguardando devolução', available: 'Disponível', unassigned: 'Sem responsável' };
+  const kinds = { assign: 'Transferência de responsável', return: 'Devolução solicitada', release: 'Devolução recebida' };
+  function claims(token) { try { const part = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'); return JSON.parse(decodeURIComponent(Array.from(atob(part), c => '%' + c.charCodeAt(0).toString(16).padStart(2, '0')).join(''))); } catch (_) { return null; } }
+  function credential() {
+    let saved = ''; try { saved = sessionStorage.getItem('vammo_phones_credential') || ''; } catch (_) {}
+    const token = state.credential || saved;
+    const payload = claims(token), user = typeof getStoredAuth === 'function' ? getStoredAuth() : null;
+    return payload && payload.exp * 1000 > Date.now() + 10000 && payload.email?.toLowerCase() === user?.email?.toLowerCase() ? token : '';
+  }
+  function setCredential(token) {
+    state.credential = token;
+    try { sessionStorage.setItem('vammo_phones_credential', token); } catch (_) {}
+    state.authRendered = false;
+  }
+  function clear() {
+    state.generation++; state.loading = null;
+    state.credential = ''; state.devices = []; state.people = []; state.actor = null; state.loaded = false; state.pending.clear();
+    if (typeof _presDevices !== 'undefined') { _presDevices = []; _presLoaded = false; }
+    closeDialog(); closeDialog('phones-map');
+    try { sessionStorage.removeItem('vammo_phones_credential'); } catch (_) {}
+    state.authRendered = false;
+  }
+  async function api(action, payload = {}) {
+    const token = credential();
+    if (!token) { const error = new Error('Confirme sua conta para acessar os celulares.'); error.code = 'AUTH_REQUIRED'; throw error; }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 45000);
+    try {
+      const response = await fetch(getConfig().presenceUrl, {
+        method: 'POST', credentials: 'omit', redirect: 'follow',
+        headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+        body: JSON.stringify({ ...payload, _action: action, credential: token }), signal: controller.signal
+      });
+      if (!response.ok) throw new Error('O serviço de celulares não respondeu. Tente novamente.');
+      const data = await response.json();
+      if (data.ok !== true || !data.actor && action === 'phones.list' || action === 'phones.list' && !Array.isArray(data.devices)) {
+        const error = new Error(data.error?.message || 'A gestão de celulares ainda não está disponível no servidor.');
+        error.code = data.error?.code || 'SERVICE_UNAVAILABLE'; throw error;
+      }
+      return data;
+    } finally { clearTimeout(timer); }
+  }
+  function message(text, type = 'info') {
+    const root = $('phones-message'); if (!root) return;
+    root.hidden = !text; root.textContent = text; root.dataset.state = type;
+  }
+  function authPrompt() {
+    $('phones-auth').hidden = false; $('phones-content').hidden = true;
+    if (state.authRendered || !window.google?.accounts?.id) return;
+    state.authRendered = true;
+    google.accounts.id.initialize({ client_id: GOOGLE_CLIENT_ID, hd: 'vammo.com', ux_mode: 'popup', auto_select: false,
+      callback: response => {
+        const profile = claims(response.credential || '');
+        if (profile?.email?.toLowerCase() !== getStoredAuth()?.email?.toLowerCase()) { message('Entre com a mesma conta que está aberta no gestor.', 'error'); return; }
+        setCredential(response.credential); refresh();
+      } });
+    $('phones-google-button').replaceChildren();
+    google.accounts.id.renderButton($('phones-google-button'), { theme: 'outline', size: 'large', text: 'continue_with', width: 280 });
+  }
+  async function refresh(options = {}) {
+    if (!$('phones-content')) return;
+    if (!credential()) { if ($('panel-frota').classList.contains('active')) authPrompt(); return; }
+    if (state.loading) return state.loading;
+    const generation = state.generation;
+    state.loading = (async () => {
+      const button = $('phones-refresh'); if (button) button.disabled = true;
+      if (!options.silent || !state.loaded) message('Consultando os celulares da equipe…');
+      try {
+        const base = typeof isSupervisor === 'function' && isSupervisor() ? _SUPERVISOR_BASE : '';
+        const data = await api('phones.list', { base });
+        if (generation !== state.generation) return;
+        state.devices = data.devices; state.people = data.people || []; state.actor = data.actor; state.bases = data.bases || []; state.loaded = true; state.error = '';
+        _presDevices = data.devices.map(device => ({ ...device, email: device.ownerEmail, tokens: _nameTokens(device.number) }));
+        _presLoaded = true; _presErro = '';
+        $('phones-auth').hidden = true; $('phones-content').hidden = false;
+        const select = $('phones-base'), previous = select.value;
+        const choices = base ? [base] : state.actor.central ? [''].concat(state.bases) : state.bases;
+        select.innerHTML = choices.map(value => '<option value="' + escape(value) + '">' + escape(value || 'Todas as equipes') + '</option>').join('');
+        select.value = choices.includes(previous) ? previous : base || choices[0] || '';
+        select.disabled = !!base || !state.actor.central && choices.length === 1;
+        $('phones-updated').textContent = 'Consulta confirmada em ' + date(data.serverTime) + '. A localização indica o último ponto recebido e pode levar alguns minutos para atualizar.';
+        message(''); render();
+        if ($('panel-carrinhos')?.classList.contains('active')) renderCarrinhos();
+      } catch (error) {
+        if (generation !== state.generation) return;
+        state.error = error.message;
+        if (error.code === 'AUTH_REQUIRED') { clear(); authPrompt(); }
+        else message(state.loaded ? 'Não foi possível atualizar. Os dados abaixo são da última consulta confirmada. ' + error.message : error.message, 'error');
+      } finally { if (generation === state.generation) { state.loading = null; if (button) button.disabled = false; } }
+    })();
+    return state.loading;
+  }
+  function date(value) {
+    const time = new Date(value); return value && Number.isFinite(time.getTime()) ? time.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'Não informado';
+  }
+  function age(value) {
+    const time = new Date(value).getTime();
+    if (!value || !Number.isFinite(time)) return 'Não informado';
+    const minutes = Math.max(0, Math.floor((Date.now() - time) / 60000));
+    return minutes < 1 ? 'há menos de 1 min' : minutes < 60 ? 'há ' + minutes + ' min' : minutes < 1440 ? 'há ' + Math.floor(minutes / 60) + ' h' : 'há ' + Math.floor(minutes / 1440) + ' dia(s)';
+  }
+  function device(id) { return state.devices.find(item => String(item.deviceId) === String(id)); }
+  function personName(email) { return state.people.find(person => person.email === email)?.name || email; }
+  function pendingFor(item) { return state.pending.get(item.deviceId) || item.pending; }
+  function render() {
+    if (!$('phones-content')) return;
+    if (!credential()) { authPrompt(); return; }
+    if (!state.loaded) { message(state.error || 'Consultando os celulares da equipe…'); return; }
+    const query = ($('phones-search').value || '').trim().toLowerCase();
+    const base = $('phones-base').value, filter = $('phones-filter').value;
+    const scoped = state.devices.filter(item => !base || item.base === base);
+    const visible = scoped.filter(item => {
+      const matches = !query || [item.number, item.ownerEmail, personName(item.ownerEmail), item.serial, item.imei, item.deviceId].join(' ').toLowerCase().includes(query);
+      const status = !filter || (filter === 'offline' ? !item.online : filter === 'pending' ? !!pendingFor(item) : item.responsibilityStatus === filter);
+      return matches && status;
+    }).sort((a, b) => Number(!!pendingFor(b)) - Number(!!pendingFor(a)) || Number(b.responsibilityStatus === 'awaiting_return') - Number(a.responsibilityStatus === 'awaiting_return') || Number(a.deviceId) - Number(b.deviceId));
+    $('phones-summary').textContent = scoped.length + ' aparelho(s) na equipe · ' + scoped.filter(item => item.online).length + ' com conexão recente · ' + scoped.filter(item => item.responsibilityStatus === 'awaiting_return').length + ' aguardando devolução';
+    $('phones-list').innerHTML = visible.map(item => {
+      const pending = pendingFor(item), hasLocation = Number.isFinite(item.lat) && Number.isFinite(item.lon);
+      const warning = item.syncStatus === 'hardware_changed' ? 'O serial deste cadastro mudou. Confira o aparelho antes de transferir.' : item.syncStatus === 'conflict' ? 'O responsável no Headwind difere do vínculo registrado. Confira quem está com o celular.' : '';
+      const id = escape(item.deviceId);
+      return '<article class="phone-card' + (pending ? ' phone-pending' : '') + '">' +
+        '<div class="phone-card-top"><div><h2>Celular ' + id + '</h2><p>' + escape(item.number || 'Cadastro Headwind') + '</p></div><span class="phone-status ' + (item.online ? 'connected' : '') + '">' + (item.online ? 'Conexão recente' : 'Sem conexão recente') + '</span></div>' +
+        '<div class="phone-owner"><span>Responsável</span><strong>' + escape(item.ownerEmail ? personName(item.ownerEmail) : 'Sem responsável') + '</strong>' + (item.ownerEmail ? '<span>' + escape(item.ownerEmail) + '</span>' : '') + '</div>' +
+        '<div class="phone-detail-row"><span class="responsibility-tag ' + escape(item.responsibilityStatus) + '">' + escape(labels[item.responsibilityStatus] || 'Conferir cadastro') + '</span><span>' + escape(item.base || 'Equipe não definida') + '</span></div>' +
+        '<dl class="phone-metadata"><div><dt>Bateria</dt><dd>' + (item.battery == null ? 'Não informada' : escape(item.battery) + '%') + '</dd></div><div><dt>Última conexão</dt><dd title="' + escape(date(item.lastUpdate)) + '">' + escape(age(item.lastUpdate)) + '</dd></div><div><dt>Serial</dt><dd>' + escape(item.serial || 'Não informado') + '</dd></div><div><dt>IMEI</dt><dd>' + escape(item.imei || 'Não informado') + '</dd></div></dl>' +
+        (warning ? '<p class="phone-warning">' + escape(warning) + '</p>' : '') +
+        (pending ? '<div class="phone-pending-note"><p>Atualização em conferência. A entrega não precisa ser repetida.</p>' + (pending.canReconcile !== false ? '<button type="button" data-phone-action="reconcile" data-id="' + id + '">Conferir atualização</button>' : '<p>Aguardando conferência por ' + escape(pending.actorEmail) + '.</p>') + '</div>' : '') +
+        '<div class="phone-actions"><button type="button" data-phone-action="map" data-id="' + id + '" ' + (!hasLocation ? 'disabled' : '') + '>Localizar</button><button type="button" data-phone-action="history" data-id="' + id + '">Histórico</button><button type="button" class="phone-primary" data-phone-action="transfer" data-id="' + id + '" ' + (pending || item.syncStatus === 'hardware_changed' ? 'disabled' : '') + '>Alterar responsável</button></div>' +
+        '<p class="phone-location-note">' + (hasLocation ? 'Última posição: ' + escape(date(item.locTs)) + ' · ' + escape(item.locFonte || 'Origem não informada') : 'Localização ainda não recebida do aparelho.') + '</p></article>';
+    }).join('') || '<div class="phones-empty"><h2>Nenhum celular encontrado</h2><p>' + (state.devices.length ? 'Revise os filtros de equipe, situação e busca.' : 'Os aparelhos aparecem pela equipe cadastrada, mesmo sem check-in em carrinho. Aparelhos sem equipe definida precisam ser vinculados pela gestão central.') + '</p></div>';
+  }
+  function changeBase() { render(); }
+  function closeDialog(id = 'phones-dialog') { const dialog = $(id); if (dialog?.open) dialog.close(); if (id === 'phones-map') $('phones-map-content').replaceChildren(); }
+  function map(id) {
+    const item = device(id); if (!item || !Number.isFinite(item.lat) || !Number.isFinite(item.lon)) return;
+    const lat = item.lat, lon = item.lon, box = [lon - .004, lat - .004, lon + .004, lat + .004].join(',');
+    const stale = Date.now() - Number(item.locTs) > 15 * 60000;
+    $('phones-map-content').innerHTML = '<div class="phone-dialog-heading"><h2 id="phones-map-title">Última posição do celular ' + escape(id) + '</h2><button type="button" data-close="phones-map" aria-label="Fechar mapa">×</button></div><p><strong>' + escape(date(item.locTs)) + '</strong> · ' + escape(age(item.locTs)) + '</p><p>' + (item.locFonte === 'Rede' ? 'Posição aproximada por rede; a precisão pode ser menor.' : 'Posição informada pelo GPS do aparelho.') + '</p>' + (stale ? '<p class="phone-warning">Esta posição é antiga. Ela não confirma onde o aparelho está agora.</p>' : '') + '<iframe title="Última posição recebida do celular" referrerpolicy="no-referrer" src="https://www.openstreetmap.org/export/embed.html?bbox=' + box + '&amp;layer=mapnik&amp;marker=' + lat + ',' + lon + '"></iframe><p>Aparelhos sem sinal ou desligados mantêm a última posição recebida.</p><a class="btn-primary" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/search/?api=1&amp;query=' + lat + ',' + lon + '">Abrir no Google Maps</a>';
+    $('phones-map').showModal();
+  }
+  async function history(id) {
+    const item = device(id); if (!item) return;
+    const root = $('phones-dialog-content');
+    root.innerHTML = '<div class="phone-dialog-heading"><h2 id="phones-dialog-title">Histórico do celular ' + escape(id) + '</h2><button type="button" data-close="phones-dialog" aria-label="Fechar histórico">×</button></div><div id="phone-history-content" role="status">Consultando histórico…</div>';
+    $('phones-dialog').showModal();
+    try {
+      const data = await api('phones.history', { deviceId: id });
+      if (!$('phone-history-content')) return;
+      $('phone-history-content').innerHTML = (data.history || []).map(event => '<article class="phone-history-event"><h3>' + escape(kinds[event.kind] || 'Alteração de vínculo') + '</h3><p>' + escape(event.fromEmail || 'Sem responsável') + ' → ' + escape(event.toEmail || 'Disponível') + '</p><p>' + escape(event.fromBase || 'Sem equipe') + ' → ' + escape(event.toBase || 'Sem equipe') + '</p><p>' + escape(event.reason) + '</p><p class="phone-history-meta">' + escape(date(event.createdAt)) + ' · ' + escape(event.actorEmail) + '</p><strong>' + (event.state === 'confirmed' ? 'Confirmado em ' + escape(date(event.confirmedAt)) : event.state === 'pending' ? 'Em conferência' : 'Não concluído') + '</strong></article>').join('') || '<p>Nenhuma transferência registrada neste sistema. O responsável atual veio do cadastro do Headwind.</p>';
+    } catch (error) { if ($('phone-history-content')) $('phone-history-content').textContent = error.message; }
+  }
+  function transfer(id) {
+    const item = device(id); if (!item || pendingFor(item) || item.syncStatus === 'hardware_changed') return;
+    const root = $('phones-dialog-content');
+    root.innerHTML = '<div class="phone-dialog-heading"><h2 id="phones-dialog-title">Alterar responsável</h2><button type="button" data-close="phones-dialog" aria-label="Fechar alteração">×</button></div><p>Celular ' + escape(id) + ' · Serial ' + escape(item.serial || 'não informado') + '</p><p>Responsável atual: <strong>' + escape(item.ownerEmail || 'Sem responsável') + '</strong></p><form id="phone-transfer-form"><label>O que aconteceu?<select id="phone-transfer-kind"><option value="assign">Entregue a outro colaborador</option>' + (item.ownerEmail ? '<option value="return">Solicitar devolução</option><option value="release">Recebi a devolução: disponível</option>' : '') + '</select></label><label>Equipe<select id="phone-transfer-base">' + state.bases.map(base => '<option value="' + escape(base) + '"' + (base === item.base ? ' selected' : '') + '>' + escape(base) + '</option>').join('') + '</select></label><label id="phone-recipient-wrap">Quem recebeu?<select id="phone-recipient" required></select></label><label>Motivo<textarea id="phone-transfer-reason" minlength="3" maxlength="500" required placeholder="Ex.: troca de responsável após devolução do aparelho"></textarea></label><label class="phone-receipt" id="phone-receipt-wrap"><input id="phone-receipt" type="checkbox" required><span>Confirmo a entrega física ao colaborador ou o recebimento da devolução deste aparelho.</span></label><p class="phone-warning" id="phone-return-help" hidden>O aparelho continua vinculado ao responsável anterior até a devolução ser recebida.</p><p id="phone-transfer-error" class="phone-form-error" role="status"></p><div class="phone-form-actions"><button type="button" data-close="phones-dialog">Cancelar</button><button type="submit" class="phone-primary" id="phone-transfer-submit">Confirmar alteração</button></div></form>';
+    const form = $('phone-transfer-form');
+    form.addEventListener('submit', event => { event.preventDefault(); submitTransfer(item); });
+    $('phone-transfer-kind').addEventListener('change', updateTransferFields);
+    $('phone-transfer-base').addEventListener('change', updateRecipients);
+    updateTransferFields(); $('phones-dialog').showModal();
+  }
+  function updateRecipients() {
+    const base = $('phone-transfer-base').value, select = $('phone-recipient'), previous = select.value;
+    select.innerHTML = '<option value="">Selecione o colaborador</option>' + state.people.filter(person => person.active !== false && (!person.base || person.base === base)).map(person => '<option value="' + escape(person.email) + '">' + escape(person.name || person.email) + ' (' + escape(person.email) + ')</option>').join('');
+    if ([...select.options].some(option => option.value === previous)) select.value = previous;
+  }
+  function updateTransferFields() {
+    const kind = $('phone-transfer-kind').value;
+    $('phone-recipient-wrap').hidden = kind !== 'assign'; $('phone-recipient').required = kind === 'assign';
+    $('phone-receipt-wrap').hidden = kind === 'return'; $('phone-receipt').required = kind !== 'return';
+    $('phone-return-help').hidden = kind !== 'return';
+    updateRecipients();
+  }
+  async function submitTransfer(item) {
+    if (state.submitting || !$('phone-transfer-form').reportValidity()) return;
+    state.submitting = true; $('phone-transfer-submit').disabled = true; $('phone-transfer-error').textContent = '';
+    const payload = {
+      operationId: crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join(''), deviceId: item.deviceId,
+      expectedVersion: item.version, expectedOwnerEmail: item.ownerEmail || '', expectedSerial: item.serial || '',
+      kind: $('phone-transfer-kind').value, toBase: $('phone-transfer-base').value, toEmail: $('phone-recipient').value,
+      reason: $('phone-transfer-reason').value.trim(), receiptConfirmed: $('phone-receipt').checked
+    };
+    const pending = { id: payload.operationId, actorEmail: state.actor.email, canReconcile: true, payload };
+    state.pending.set(item.deviceId, pending);
+    try {
+      const result = await api('phones.transfer', payload);
+      if (result.confirmed !== true) throw new Error('O servidor ainda não confirmou a atualização.');
+      state.pending.delete(item.deviceId); closeDialog();
+      await refresh();
+      message(payload.kind === 'return' ? 'Devolução solicitada. O responsável foi mantido até o recebimento do aparelho.' : payload.kind === 'release' ? 'Devolução recebida e confirmada no Headwind. O aparelho está disponível.' : 'Responsável atualizado e confirmado no Headwind. O histórico foi preservado.', 'success');
+    } catch (error) {
+      const uncertain = !error.code || ['PENDING_CONFIRMATION', 'SERVICE_UNAVAILABLE', 'MDM_UNAVAILABLE', 'BUSY'].includes(error.code);
+      if (uncertain) {
+        closeDialog(); message('A atualização ainda não foi confirmada. Use Conferir atualização neste aparelho; não repita a entrega.', 'warning'); render();
+      } else {
+        state.pending.delete(item.deviceId);
+        if ($('phone-transfer-error')) $('phone-transfer-error').textContent = error.message;
+        if ($('phone-transfer-submit')) $('phone-transfer-submit').disabled = false;
+      }
+    } finally { state.submitting = false; }
+  }
+  async function reconcile(id) {
+    const item = device(id), pending = item && pendingFor(item); if (!pending || state.submitting) return;
+    state.submitting = true; message('Conferindo a atualização com o Headwind…');
+    try {
+      let result;
+      try { result = await api('phones.reconcile', { operationId: pending.id }); }
+      catch (error) { if (error.code !== 'NOT_FOUND' || !pending.payload) throw error; result = await api('phones.transfer', pending.payload); }
+      if (result.confirmed !== true) throw new Error('O Headwind ainda não confirmou a alteração.');
+      state.pending.delete(id); await refresh(); message('Atualização confirmada. A entrega não foi duplicada.', 'success');
+    } catch (error) { message(error.message, 'warning'); }
+    finally { state.submitting = false; render(); }
+  }
+  document.addEventListener('click', event => {
+    const close = event.target.closest('[data-close]'); if (close) { if (!state.submitting) closeDialog(close.dataset.close); return; }
+    const action = event.target.closest('[data-phone-action]');
+    if (action && !action.disabled) ({ map, history, transfer, reconcile })[action.dataset.phoneAction]?.(action.dataset.id);
+  });
+  document.addEventListener('keydown', event => { if (event.key === 'Escape' && state.submitting) event.preventDefault(); });
+  window.VammoPhones = { setCredential, clear, render, refresh, changeBase, closeDialog, map };
+})();

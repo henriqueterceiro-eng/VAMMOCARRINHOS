@@ -1,53 +1,36 @@
-// Service worker do app de carrinhos (13/11/2026).
-// Antes o SW era registrado por URL blob: — o Chrome recusa esse protocolo, então NUNCA houve cache
-// offline: se o Android matava a aba (câmera) e a página recarregava sem sinal, o app não abria.
-// Regras (dado velho servido como novo é pior que erro):
-//  1) página do check-in = REDE PRIMEIRO; o cache só entra se a rede falhar;
-//  2) jsQR da CDN (URL com versão fixa, imutável) = cache primeiro;
-//  3) todo o resto (gestor, encarregado, Apps Script) passa direto, sem SW.
-const CACHE = 'vammo-cart-sw-v1';
-const JSQR = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js';
-
-self.addEventListener('install', (e) => {
-  self.skipWaiting();
-  e.waitUntil(
-    caches.open(CACHE)
-      .then((c) => fetch(new Request(JSQR, { mode: 'no-cors' })).then((r) => c.put(JSQR, r)))
-      .catch(() => {})
-  );
+/* Cache only assets owned by the mechanics app. Cross-origin requests pass through. */
+const CACHE = 'vammo-cart-sw-v2';
+const ASSETS = [
+  'vammo_cart_checkin.html', 'checkin.webmanifest',
+  'assets/css/checkin.css', 'assets/css/interface.css',
+  'assets/js/domain.js', 'assets/js/interface.js', 'assets/js/checkin.js',
+  'assets/js/qr-scanner.js', 'assets/vendor/jsQR.js', 'assets/vendor/qrcode.min.js',
+  'assets/img/cb45c2ffc504.png', 'assets/img/b7ca51a66c2a.png', 'assets/img/8b6cdbc01fec.png'
+].map(path => new URL(path, self.registration.scope).href);
+self.addEventListener('install', event => {
+  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS.map(url => new Request(url, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
-
-self.addEventListener('activate', (e) => {
-  e.waitUntil(
-    caches.keys()
-      .then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
+self.addEventListener('activate', event => {
+  event.waitUntil(caches.keys()
+    .then(keys => Promise.all(keys.filter(key => key.startsWith('vammo-cart-sw-') && key !== CACHE).map(key => caches.delete(key))))
+    .then(() => self.clients.claim()));
 });
-
-self.addEventListener('fetch', (e) => {
-  const req = e.request;
-  if (req.method !== 'GET') return;
-  const u = new URL(req.url);
-  if (u.href === JSQR) {
-    e.respondWith(
-      caches.match(JSQR).then((hit) => hit || fetch(req).then((resp) => {
-        const cp = resp.clone();
-        caches.open(CACHE).then((c) => c.put(JSQR, cp)).catch(() => {});
-        return resp;
-      }))
-    );
-    return;
-  }
-  if (u.origin === self.location.origin && /vammo_cart_checkin\.html$/.test(u.pathname)) {
-    e.respondWith(
-      fetch(req).then((resp) => {
-        if (resp && resp.ok) {
-          const cp = resp.clone();
-          caches.open(CACHE).then((c) => c.put(u.pathname, cp)).catch(() => {});
-        }
-        return resp;
-      }).catch(() => caches.match(u.pathname).then((hit) => hit || Response.error()))
-    );
-  }
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+  const aliases = ['mecanico', 'checkin'].map(path => new URL(path, self.registration.scope).href);
+  const key = aliases.includes(url.origin + url.pathname)
+    ? new URL('vammo_cart_checkin.html', self.registration.scope).href
+    : url.origin + url.pathname;
+  if (!ASSETS.includes(key)) return;
+  event.respondWith(fetch(request, { cache: 'no-cache' }).then(response => {
+    if (response.ok) {
+      const copy = response.clone();
+      event.waitUntil(caches.open(CACHE).then(cache => cache.put(key, copy)));
+      return response;
+    }
+    return caches.match(key).then(hit => hit || response);
+  }).catch(() => caches.match(key).then(hit => hit || Response.error())));
 });

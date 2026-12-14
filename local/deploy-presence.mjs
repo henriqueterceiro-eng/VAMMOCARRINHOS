@@ -1,0 +1,63 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import vm from 'node:vm';
+
+const projectId = '1C_QQpi4ZyhS7PkfQhCCD9hC6z5J6WTy0t7F8jBzgzTfYLimPDiMo3BJ7';
+const deploymentId = 'AKfycbz-yRCeTwX-zxgUVSTAdaRe6ILlnkYgasqBK_lrTMoDFrRnatFQl7YLSYoHZ774ekmIlA';
+const root = path.resolve('backend/presence');
+const release = process.argv.includes('--release');
+const credentials = JSON.parse(await fs.readFile(path.join(os.homedir(), '.clasprc.json'), 'utf8'));
+const token = credentials.tokens?.default?.access_token;
+if (!token) throw new Error('Renove o login do clasp.');
+const json = async (url, method = 'GET', body) => {
+  const response = await fetch('https://script.googleapis.com/v1/projects/' + projectId + url, {
+    method, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) })
+  });
+  if (!response.ok) throw new Error('Apps Script API: HTTP ' + response.status + ' em ' + method + ' ' + url);
+  return response.json();
+};
+const hash = value => crypto.createHash('sha256').update(value).digest('hex');
+const metadata = JSON.parse(await fs.readFile(path.join(root, '.clasp.json'), 'utf8'));
+if (metadata.scriptId !== projectId) throw new Error('O projeto configurado não é o conector de celulares.');
+const baseline = JSON.parse(await fs.readFile('local/presence-remote/source-hashes.json', 'utf8'));
+const remote = await json('/content');
+for (const file of remote.files) {
+  const suffix = file.type === 'SERVER_JS' ? '.gs' : file.type === 'HTML' ? '.html' : '.json';
+  if (baseline[file.name + suffix] !== hash(file.source)) throw new Error('O conector mudou no servidor: ' + file.name + '. Atualize a base antes de publicar.');
+}
+if (remote.files.length !== Object.keys(baseline).length) throw new Error('A lista de arquivos do conector mudou.');
+const files = [];
+for (const name of (await fs.readdir(root)).sort()) {
+  if (!name.endsWith('.gs') && name !== 'appsscript.json') continue;
+  const source = await fs.readFile(path.join(root, name), 'utf8');
+  if (name.endsWith('.gs')) new vm.Script(source, { filename: name });
+  else JSON.parse(source);
+  files.push({ name: name.replace(/\.(gs|json)$/, ''), type: name.endsWith('.gs') ? 'SERVER_JS' : 'JSON', source });
+}
+const previous = await json('/deployments/' + deploymentId);
+if (!previous.deploymentConfig?.versionNumber) throw new Error('Implantação do conector sem versão fixa.');
+if (!previous.entryPoints?.some(entry => entry.entryPointType === 'WEB_APP')) throw new Error('A implantação selecionada não é o web app do conector.');
+const summary = { target: 'Vammo Presence', previousVersion: previous.deploymentConfig.versionNumber, files: files.map(file => ({ name: file.name, bytes: Buffer.byteLength(file.source) })), bundleHash: hash(JSON.stringify(files)), release };
+console.log(JSON.stringify(summary, null, 2));
+if (!release) process.exit(0);
+await fs.mkdir('local/presence-remote/release-backup', { recursive: true });
+await fs.writeFile('local/presence-remote/release-backup/content.json', JSON.stringify(remote));
+await fs.writeFile('local/presence-remote/release-backup/deployment.json', JSON.stringify(previous));
+await json('/content', 'PUT', { files });
+const version = await json('/versions', 'POST', { description: 'Gestão de celulares: equipe, localização e transferência com histórico' });
+try {
+  await json('/deployments/' + deploymentId, 'PUT', { deploymentConfig: { ...previous.deploymentConfig, versionNumber: version.versionNumber, description: 'Gestão de celulares · 2026-12-14' } });
+  const base = 'https://script.google.com/macros/s/' + deploymentId + '/exec';
+  const response = await fetch(base, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify({ _action: 'phones.list', credential: '' }) });
+  const data = await response.json();
+  if (data.ok !== false || data.error?.code !== 'AUTH_REQUIRED') throw new Error('O conector não confirmou a exigência de autenticação.');
+  const report = { version: version.versionNumber, previousVersion: previous.deploymentConfig.versionNumber, deploymentId, bundleHash: summary.bundleHash, authRequired: true, realDeviceWrites: 0 };
+  await fs.writeFile('local/presence-remote/release-backup/result.json', JSON.stringify(report, null, 2));
+  console.log(JSON.stringify(report));
+} catch (error) {
+  await json('/deployments/' + deploymentId, 'PUT', { deploymentConfig: previous.deploymentConfig });
+  throw new Error('A publicação foi revertida para a versão anterior: ' + error.message);
+}

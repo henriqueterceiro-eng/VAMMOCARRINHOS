@@ -32,9 +32,19 @@
   to = "/vammo_cart_checkin.html"
   status = 200
 
-# Cache: HTML sempre revalida (network-first), assets podem cachear
+# Sem nomes versionados de JS/CSS: revalidar para evitar mistura de versões.
 [[headers]]
   for = "/*.html"
+  [headers.values]
+    Cache-Control = "no-cache, must-revalidate"
+
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "no-cache, must-revalidate"
+
+[[headers]]
+  for = "/sw.js"
   [headers.values]
     Cache-Control = "no-cache, must-revalidate"
 

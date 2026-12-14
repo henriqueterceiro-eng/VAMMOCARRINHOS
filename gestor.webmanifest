@@ -1,0 +1,18 @@
+{
+  "name": "Vammo Carrinhos ? Gest?o",
+  "short_name": "Gestor",
+  "id": "./vammo_cart_gestor.html",
+  "start_url": "./vammo_cart_gestor.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f3f6f8",
+  "theme_color": "#102b40",
+  "icons": [
+    {
+      "src": "assets/img/8b6cdbc01fec.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

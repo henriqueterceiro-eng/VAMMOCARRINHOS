@@ -1,0 +1,29 @@
+# Conector de gestão de celulares
+
+Apps Script existente Vammo Presence. Reutiliza as propriedades de conexão com Headwind; senhas e tokens ficam no servidor. Os gatilhos e relatórios existentes em `Frota.gs` continuam funcionando.
+
+## API
+
+POST JSON com `Content-Type: text/plain;charset=UTF-8` na mesma URL `/exec` existente. `_action` aceita `phones.list`, `phones.history`, `phones.transfer` e `phones.reconcile`. `credential` recebe o ID token Google do login do gestor. O servidor verifica a assinatura RSA com os certificados públicos do Google, audiência, emissor, validade e domínio Workspace. A biblioteca node-forge 1.4.5 está incluída em `Forge.gs`, com licença, para a verificação no runtime V8.
+
+O papel e as equipes são definidos no servidor. A planilha de carrinhos fornece `Acessos` (Base, Email) e `Colaboradores` (Email, Nome, Base). Gestores centrais vêm de `CELULARES_ADMIN_EMAILS`, ou da lista inicial dos quatro administradores já usados pelo app. A coluna opcional `Ativo` dos colaboradores exclui destinatários marcados como inativos; ela não é uma integração automática com o RH.
+
+Os supervisores recebem somente aparelhos de suas bases, incluindo aparelhos sem histórico de carrinho. A equipe inicial vem do colaborador cadastrado ou da configuração/grupo do Headwind. Após uma atribuição, o vínculo formal passa a ser a referência. Aparelhos sem equipe ficam disponíveis para regularização pela gestão central. A localização mantém o horário original recebido do agente, com cache de cinco minutos. Não é rastreamento em tempo real.
+
+## Transferência e devolução
+
+O vínculo usa ID fixo do MDM, serial e versão. A alteração de responsável usa somente `POST /rest/private/devices/{id}/description`; preserva o número do cadastro, as observações e as políticas do aparelho. A conta do conector precisa da permissão `edit_device_desc` no Headwind. O app confere novamente o cadastro antes de confirmar o resultado.
+
+A operação exige motivo, destinatário cadastrado e confirmação da entrega física. `return` solicita a devolução e mantém o responsável. `release` confirma o recebimento da devolução e remove o e-mail do responsável. Nenhum desligamento de pessoa provoca transferência automática: o gestor registra quem efetivamente recebeu o aparelho.
+
+Antes de qualquer escrita no Headwind, a intenção é registrada com um ID de operação. Uma falha de rede fica pendente; `phones.reconcile` confere a mesma operação sem repetir uma escrita já aceita. Alterações concorrentes, mudança de serial e falta de permissão não viram confirmação de sucesso. O histórico mantém responsável anterior, novo responsável, motivo, autor, data e estado.
+
+As abas `Celulares_Vinculos` e `Celulares_Historico` são criadas na primeira alteração na planilha indicada por `CELULARES_SHEET_ID` ou na planilha de relatórios `FROTA_SHEET_ID`. Se nenhuma existir, o conector cria uma planilha própria. Consultar a lista não cria registros nem altera aparelhos. Não ordenar ou editar manualmente os campos JSON dessas abas.
+
+## Configuração e manutenção
+
+As propriedades existentes `HMDM_URL`, `HMDM_LOGIN`, `HMDM_PASSWORD` e `ONLINE_MIN` continuam válidas. Propriedades opcionais: `CARRINHOS_SHEET_ID`, `CELULARES_SHEET_ID`, `CELULARES_ADMIN_EMAILS`. Os escopos Apps Script são os mesmos da implantação anterior.
+
+O GET legado `devices` mantém somente presença, bateria, e-mail, nome do cadastro e última conexão para o encarregado. Coordenadas, serial e IMEI são fornecidos pela API autenticada e filtrada por equipe.
+
+`phonesDiagnostics()` é uma função de leitura para execução no editor Apps Script: informa apenas contagens e não transfere aparelhos. Os testes locais não usam credenciais Headwind nem dados reais.

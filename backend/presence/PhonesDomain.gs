@@ -1,0 +1,141 @@
+/* Responsibility is tied to the immutable MDM ID, never to a person's name.
+ * Ports isolate the workflow from Google Sheets, identity and Headwind. */
+var PhonesDomain = (function () {
+  function fail(code, message) { var e = new Error(message); e.code = code; throw e; }
+  function email(value) { return String(value || '').trim().toLowerCase(); }
+  function owner(description) {
+    var matches = String(description || '').match(/[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@vammo\.com\b/gi) || [];
+    var unique = matches.map(email).filter(function (e, i, a) { return a.indexOf(e) === i; });
+    return unique.length === 1 ? unique[0] : '';
+  }
+  function descriptionFor(description, nextEmail) {
+    var raw = String(description || '');
+    var previous = owner(raw);
+    if (previous) return raw.replace(new RegExp(previous.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), nextEmail).trim();
+    return [raw.trim(), nextEmail].filter(Boolean).join('\n');
+  }
+  function canSee(actor, base) { return actor.central || !!base && actor.bases.indexOf(base) >= 0; }
+  function view(raw, record) {
+    var current = owner(raw.description);
+    var device = Object.assign({}, raw, {
+      deviceId: String(raw.id), ownerEmail: record ? record.ownerEmail : current,
+      base: record ? record.base : raw.base || '', version: record ? record.version : 0,
+      responsibilityStatus: record ? record.status : current ? 'assigned' : 'unassigned',
+      assignedAt: record ? record.updatedAt : null,
+      mdmOwnerEmail: current, syncStatus: 'confirmed'
+    });
+    delete device.description;
+    if (record && record.ownerEmail !== current) device.syncStatus = 'conflict';
+    if (record && record.serial && raw.serial && record.serial !== raw.serial) device.syncStatus = 'hardware_changed';
+    // A changed owner or reused MDM registration cannot disclose a different
+    // team's current coordinates through an old responsibility record.
+    if (device.syncStatus !== 'confirmed') { device.lat = null; device.lon = null; device.locTs = null; device.locFonte = ''; }
+    return device;
+  }
+  function create(ports) {
+    function list(actor) {
+      var records = ports.repository.records();
+      return ports.gateway.list().map(function (raw) { return view(raw, records[String(raw.id)]); })
+        .filter(function (device) { return canSee(actor, device.base); });
+    }
+    function scopeDevice(actor, id) {
+      if (!/^\d+$/.test(String(id))) fail('INVALID_DEVICE', 'Identificação do aparelho inválida.');
+      var raw = ports.gateway.get(String(id));
+      if (!raw) fail('NOT_FOUND', 'Aparelho não encontrado no Headwind.');
+      var record = ports.repository.record(String(id));
+      var device = view(raw, record);
+      if (!canSee(actor, device.base)) fail('FORBIDDEN', 'Este aparelho não pertence à sua equipe.');
+      return { raw: raw, record: record, device: device };
+    }
+    function history(actor, id) {
+      scopeDevice(actor, id);
+      return ports.repository.history(String(id));
+    }
+    function transfer(actor, input, recovery) {
+      if (!/^[A-Za-z0-9_-]{16,80}$/.test(String(input.operationId || ''))) fail('INVALID_OPERATION', 'Atualize a tela e tente novamente.');
+      var request = {
+        deviceId: String(input.deviceId), expectedVersion: Number(input.expectedVersion),
+        expectedOwnerEmail: email(input.expectedOwnerEmail), expectedSerial: String(input.expectedSerial || ''),
+        kind: String(input.kind || ''), toEmail: email(input.toEmail), toBase: String(input.toBase || ''),
+        reason: String(input.reason || '').trim(), receiptConfirmed: input.receiptConfirmed === true
+      };
+      if (['assign', 'return', 'release'].indexOf(request.kind) < 0) fail('INVALID_ACTION', 'Selecione uma operação válida.');
+      if (request.reason.length < 3 || request.reason.length > 500) fail('INVALID_REASON', 'Informe o motivo da alteração (3 a 500 caracteres).');
+      if (request.kind !== 'return' && !request.receiptConfirmed) fail('RECEIPT_REQUIRED', 'Confirme a entrega ou a devolução física do celular.');
+      if (request.kind === 'assign' && !/^[^\s@]+@vammo\.com$/.test(request.toEmail)) fail('INVALID_RECIPIENT', 'Selecione o colaborador que recebeu o celular.');
+      if (request.kind === 'release') request.toEmail = '';
+      var hash = ports.hash(JSON.stringify({ actor: actor.sub, request: request }));
+      return ports.repository.lock(function () {
+        var existing = ports.repository.operation(input.operationId);
+        if (existing && !recovery && (existing.hash !== hash || existing.actorSub !== actor.sub)) fail('OPERATION_CONFLICT', 'Esta confirmação já foi usada para outra alteração. Atualize a lista.');
+        if (existing && existing.state === 'confirmed') return { confirmed: true, operation: existing, device: existing.result };
+        if (existing && existing.state === 'failed') fail(existing.errorCode || 'TRANSFER_FAILED', existing.error || 'A alteração não foi concluída. Atualize a lista antes de tentar novamente.');
+        var current = scopeDevice(actor, request.deviceId);
+        var raw = current.raw, device = current.device;
+        var blocked = ports.repository.pendingForDevice(request.deviceId);
+        if (blocked && blocked.id !== input.operationId) fail('TRANSFER_PENDING', 'Há uma alteração em conferência neste aparelho. Confirme a alteração pendente antes de iniciar outra.');
+        if (!existing) {
+          if (!Number.isInteger(request.expectedVersion) || device.version !== request.expectedVersion || device.ownerEmail !== request.expectedOwnerEmail) fail('STALE_DEVICE', 'O responsável mudou desde que você abriu a tela. Atualize a lista.');
+          if (device.syncStatus === 'hardware_changed' || request.expectedSerial !== String(raw.serial || '')) fail('HARDWARE_CHANGED', 'O serial deste cadastro mudou. Confira o aparelho com a gestão central antes de transferir.');
+          if (!canSee(actor, request.toBase) || ports.bases.indexOf(request.toBase) < 0) fail('FORBIDDEN', 'Você não pode atribuir celulares a esta equipe.');
+          if (request.kind === 'assign') {
+            var person = ports.directory().find(function (p) { return email(p.email) === request.toEmail && p.active !== false; });
+            if (!person) fail('INVALID_RECIPIENT', 'O colaborador não está no cadastro autorizado. Atualize o cadastro antes de transferir.');
+            if (person.base && person.base !== request.toBase) fail('RECIPIENT_TEAM_MISMATCH', 'O colaborador está cadastrado em outra base. Confira a equipe antes de transferir.');
+          }
+          if (request.kind === 'return') request.toEmail = device.ownerEmail;
+          if (request.kind === 'return' && !device.ownerEmail) fail('INVALID_ACTION', 'Este aparelho não tem responsável para solicitar a devolução.');
+          var status = request.kind === 'return' ? 'awaiting_return' : request.kind === 'release' ? 'available' : 'assigned';
+          if (device.ownerEmail === request.toEmail && device.base === request.toBase && device.responsibilityStatus === status && device.syncStatus === 'confirmed') fail('NO_CHANGE', 'O aparelho já está com este responsável e nesta situação.');
+          existing = {
+            id: input.operationId, hash: hash, actorSub: actor.sub, actorEmail: actor.email,
+            deviceId: request.deviceId, deviceNumber: raw.number, serial: raw.serial || '',
+            fromEmail: device.ownerEmail, fromBase: device.base, toEmail: request.toEmail, toBase: request.toBase,
+            previousVersion: device.version, status: status, kind: request.kind, reason: request.reason,
+            descriptionBefore: String(raw.description || ''), descriptionAfter: request.kind === 'return' ? String(raw.description || '') : descriptionFor(raw.description, request.toEmail),
+            createdAt: ports.now(), state: 'pending', originalRequest: Object.assign({}, request)
+          };
+          // Journal precedes every external write. Retrying the same ID reconciles it.
+          ports.repository.saveOperation(existing);
+        }
+        try {
+          if (existing.serial && raw.serial && existing.serial !== raw.serial) fail('HARDWARE_CHANGED', 'O serial mudou durante a conferência. A alteração precisa de revisão.');
+          if (String(raw.description || '') !== existing.descriptionAfter) {
+            if (String(raw.description || '') !== existing.descriptionBefore) fail('MDM_CONFLICT', 'O cadastro foi alterado diretamente no Headwind. Atualize a lista e confira o responsável.');
+            if (existing.kind !== 'return') ports.gateway.setDescription(existing.deviceId, existing.descriptionAfter);
+          }
+          var confirmed = ports.gateway.get(existing.deviceId);
+          if (confirmed && existing.serial && existing.serial !== String(confirmed.serial || '')) fail('HARDWARE_CHANGED', 'O serial mudou durante a confirmação. Confira o aparelho antes de concluir a transferência.');
+          if (!confirmed || String(confirmed.description || '') !== existing.descriptionAfter) fail('PENDING_CONFIRMATION', 'O Headwind ainda não confirmou. A alteração está guardada; toque em Conferir atualização sem repetir a entrega.');
+          var record = {
+            deviceId: existing.deviceId, serial: existing.serial, ownerEmail: existing.toEmail,
+            base: existing.toBase, status: existing.status, version: existing.previousVersion + 1,
+            updatedAt: ports.now(), updatedBy: actor.email, operationId: existing.id
+          };
+          ports.repository.saveRecord(record);
+          existing.state = 'confirmed'; existing.confirmedAt = ports.now(); existing.confirmedBy = actor.email; existing.result = view(confirmed, record);
+          ports.repository.saveOperation(existing);
+          ports.gateway.invalidate();
+          return { confirmed: true, operation: existing, device: existing.result };
+        } catch (error) {
+          // A timeout can occur after Headwind accepted the change. Keep the journal.
+          existing.errorCode = error.code || 'PENDING_CONFIRMATION';
+          existing.error = error.message || 'Não foi possível confirmar a alteração.';
+          if (['MDM_PERMISSION_DENIED', 'MDM_UNSUPPORTED', 'MDM_CONFLICT', 'HARDWARE_CHANGED'].indexOf(error.code) >= 0) existing.state = 'failed';
+          ports.repository.saveOperation(existing);
+          if (existing.state !== 'failed') fail('PENDING_CONFIRMATION', 'A alteração está guardada, mas o Headwind ainda não confirmou. Use Conferir atualização.');
+          throw error;
+        }
+      });
+    }
+    function reconcile(actor, operationId) {
+      var operation = ports.repository.operation(operationId);
+      if (!operation || !operation.originalRequest) fail('NOT_FOUND', 'Alteração pendente não encontrada.');
+      if (!actor.central && operation.actorSub !== actor.sub) fail('FORBIDDEN', 'A conferência deve ser feita por quem iniciou a alteração ou pela gestão central.');
+      scopeDevice(actor, operation.deviceId);
+      return transfer(actor, Object.assign({}, operation.originalRequest, { operationId: operationId }), true);
+    }
+    return { list: list, history: history, transfer: transfer, reconcile: reconcile, scopeDevice: scopeDevice };
+  }
+  return { create: create, owner: owner, canSee: canSee, view: view, fail: fail };
+})();

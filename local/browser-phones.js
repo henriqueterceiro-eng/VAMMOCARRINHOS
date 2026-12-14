@@ -1,0 +1,75 @@
+async (page) => {
+  const results = [], errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const check = (name, ok) => { if (!ok) throw new Error(name); results.push(name); };
+  await page.getByRole('button', { name: 'Entrar para teste' }).click();
+  await page.getByRole('button', { name: 'Gestão de celulares', exact: true }).click();
+  await page.waitForFunction(() => document.querySelectorAll('.phone-card').length === 3);
+  check('menu and heading use Gestão de celulares', await page.getByRole('heading', { name: 'Gestão de celulares', exact: true }).count() === 1);
+  check('device without cart check-in is included', await page.locator('#phones-list').textContent().then(text => text.includes('Sem-checkin')));
+  await page.setViewportSize({ width: 1360, height: 900 });
+  await page.waitForTimeout(350);
+  await page.screenshot({ path: 'output/playwright/gestao-celulares-desktop.png' });
+  const first = page.locator('.phone-card').filter({ has: page.getByRole('heading', { name: 'Celular 101', exact: true }) });
+  await first.getByRole('button', { name: 'Localizar', exact: true }).click();
+  check('old location clearly says it is not the current position', await page.locator('#phones-map').textContent().then(text => text.includes('não confirma onde o aparelho está agora')));
+  check('location includes source and exact time', await page.locator('#phones-map').textContent().then(text => text.includes('rede') && /\d{2}\/\d{2}/.test(text)));
+  await page.getByRole('button', { name: 'Fechar mapa' }).click();
+  check('opening the map does not write to Headwind', (await page.evaluate(() => window.__qaPhonesStats())).writes === 0);
+
+  await first.getByRole('button', { name: 'Alterar responsável' }).click();
+  await page.locator('#phone-recipient').selectOption('pedro.teste@vammo.com');
+  await page.locator('#phone-transfer-reason').fill('Troca de responsável com entrega física');
+  await page.getByRole('button', { name: 'Confirmar alteração' }).click();
+  check('unchecked physical receipt prevents a transfer', (await page.evaluate(() => window.__qaPhonesStats())).writes === 0);
+  await page.locator('#phone-receipt').check();
+  await page.getByRole('button', { name: 'Confirmar alteração' }).click();
+  await page.waitForFunction(() => document.querySelector('#phones-message').textContent.includes('confirmado no Headwind'));
+  check('confirmed transfer displays Pedro on the same physical device', (await first.textContent()).includes('pedro.teste@vammo.com') && (await first.textContent()).includes('QA-SERIAL-101'));
+  check('the old device name cannot attribute the phone to Joao again', await page.evaluate(() => mecDevice('joao.teste@vammo.com') === null && mecDevice('pedro.teste@vammo.com')?.deviceId === '101'));
+  await first.getByRole('button', { name: 'Histórico', exact: true }).click();
+  await page.waitForFunction(() => document.querySelectorAll('.phone-history-event').length === 1);
+  check('history keeps Joao and records Pedro', (await page.locator('#phones-dialog').textContent()).includes('joao.teste@vammo.com') && (await page.locator('#phones-dialog').textContent()).includes('pedro.teste@vammo.com'));
+  await page.getByRole('button', { name: 'Fechar histórico' }).click();
+
+  await page.evaluate(() => window.__qaPhonesMode('timeout_after_write'));
+  const second = page.locator('.phone-card').filter({ has: page.getByRole('heading', { name: 'Celular 102', exact: true }) });
+  await second.getByRole('button', { name: 'Alterar responsável' }).click();
+  await page.locator('#phone-recipient').selectOption('pedro.teste@vammo.com');
+  await page.locator('#phone-transfer-reason').fill('Entrega de aparelho reserva');
+  await page.locator('#phone-receipt').check();
+  await page.getByRole('button', { name: 'Confirmar alteração' }).click();
+  await second.getByRole('button', { name: 'Conferir atualização' }).waitFor();
+  check('uncertain update stays pending without claiming a new responsible person', !(await second.textContent()).includes('pedro.teste@vammo.com'));
+  const beforeRetry = (await page.evaluate(() => window.__qaPhonesStats())).writes;
+  await page.evaluate(() => window.__qaPhonesMode('normal'));
+  await second.getByRole('button', { name: 'Conferir atualização' }).click();
+  await page.waitForFunction(() => document.querySelector('#phones-message').textContent.includes('não foi duplicada'));
+  check('reconciliation does not repeat the Headwind write', (await page.evaluate(() => window.__qaPhonesStats())).writes === beforeRetry);
+
+  await first.getByRole('button', { name: 'Alterar responsável' }).click();
+  await page.locator('#phone-transfer-kind').selectOption('return');
+  await page.locator('#phone-transfer-reason').fill('Solicitação de devolução para conferência');
+  await page.getByRole('button', { name: 'Confirmar alteração' }).click();
+  await page.waitForFunction(() => document.querySelector('#phones-message').textContent.includes('Devolução solicitada'));
+  check('return request retains the responsible person', (await first.textContent()).includes('Aguardando devolução') && (await first.textContent()).includes('pedro.teste@vammo.com'));
+
+  await page.locator('#phones-base').selectOption('Mooca');
+  check('team filter excludes another team devices', await page.locator('.phone-card').count() === 2);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(350);
+  await page.screenshot({ path: 'output/playwright/gestao-celulares-mobile.png' });
+  check('mobile has no page overflow', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.evaluate(() => window.__qaPhonesMode('forbidden'));
+  await first.getByRole('button', { name: 'Alterar responsável' }).click();
+  await page.locator('#phone-recipient').selectOption('joao.teste@vammo.com');
+  await page.locator('#phone-transfer-reason').fill('Tentativa sem autorização no cenário de teste');
+  await page.locator('#phone-receipt').check();
+  const beforeDenied = (await page.evaluate(() => window.__qaPhonesStats())).writes;
+  await page.getByRole('button', { name: 'Confirmar alteração' }).click();
+  await page.locator('#phone-transfer-error').getByText('Este aparelho não pertence à sua equipe.').waitFor();
+  check('a rejected transfer is not reported as success', (await page.evaluate(() => window.__qaPhonesStats())).writes === beforeDenied);
+  await page.getByRole('button', { name: 'Fechar alteração' }).click();
+  await page.evaluate(() => window.__qaPhonesMode('normal'));
+  return { results, errors, stats: await page.evaluate(() => window.__qaPhonesStats()) };
+}
