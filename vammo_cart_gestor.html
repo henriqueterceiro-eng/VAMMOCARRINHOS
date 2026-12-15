@@ -22,6 +22,8 @@
 
 <link rel="stylesheet" href="assets/css/gestor.css">
 <link rel="stylesheet" href="assets/css/interface.css">
+<link rel="stylesheet" href="assets/css/operations.css">
+<link rel="stylesheet" href="assets/css/carts.css">
 </head>
 <body class="app-gestor">
 <a class="skip-link" href="#main-content">Ir para o conteúdo</a>
@@ -80,6 +82,7 @@
         <span class="nav-icon">🧰</span> Carrinhos
       </div>
       <button type="button" class="nav-item" data-panel="nc" onclick="showPanel('nc')"><span class="nav-icon">!</span> Pendências <span id="nav-nc-count" class="nav-count"></span></button>
+      <button type="button" class="nav-item" data-panel="agente" onclick="showPanel('agente')"><span class="nav-icon">✧</span> Central de alertas <span id="nav-agent-count" class="nav-count"></span></button>
       <div role="button" tabindex="0" class="nav-item" onclick="abrirHistoricoNCs()" title="Reposições resolvidas — com detecção de reincidência">
         <span class="nav-icon">📋</span> Histórico Reposições
       </div>
@@ -218,6 +221,7 @@
 
       <!-- ── CARRINHOS ── -->
       <div class="panel" id="panel-carrinhos">
+        <header class="cart-workspace-header"><div><h1>Gestão de carrinhos</h1><p>Status, ferramentas e fotos da operação, carrinho por carrinho.</p></div><div class="cart-header-actions"><button type="button" class="btn-primary" onclick="showPanel('agente')">Central de alertas</button><button type="button" onclick="abrirImprimirQR()">Imprimir etiquetas QR</button></div></header>
         <div id="cart-alert-box" style="margin-bottom:12px;"></div>
 
         <!-- LOG: divergências ponto (RHid) × check-in do carrinho — hoje + D-1, gap > 10min -->
@@ -232,20 +236,15 @@
         </div>
 
         <!-- Status grid: tabs por base -->
-        <div class="table-wrap">
-          <div class="table-head">
-            <h2>Status em Tempo Real</h2>
-            <div class="spacer"></div>
-            <button class="btn-sm btn-az" onclick="abrirSorteioAuditoria()" title="Sorteia carrinhos aleatórios de todas as bases para fiscalização">🎲 Sortear Auditoria</button>
-            <button class="btn-sm btn-outline" onclick="abrirRelatorioNC()" title="Relatório de NCs abertas por base — ferramentas necessárias">📋 Relatório NC</button>
-            <button class="btn-sm btn-outline" onclick="abrirBuscaAparelho()" title="Buscar aparelho por IMEI, serial, nome ou e-mail">🔎 Buscar aparelho</button>
-            <input type="text" class="search-inp" id="cart-search" placeholder="Filtrar carrinho..." oninput="renderCarrinhos()">
-          </div>
-          <div style="padding:16px;">
-            <div class="stat-grid" id="cart-stats-mini" style="margin-bottom:16px;"></div>
+        <div class="table-wrap cart-workspace">
+          <div class="cart-board-heading"><p id="cart-workspace-caption"></p><details class="cart-tools"><summary>Ferramentas da gestão <span>⌄</span></summary><div><button type="button" onclick="abrirSorteioAuditoria()">Sortear auditoria</button><button type="button" onclick="abrirRelatorioNC()">Relatório de pendências</button><button type="button" onclick="abrirBuscaAparelho()">Buscar aparelho</button></div></details></div>
+          <div class="cart-workspace-body">
             <div class="base-tabs" id="cart-base-tabs"></div>
+            <div class="cart-board-options"><div class="cart-summary-grid" id="cart-stats-mini"></div>
+            <div class="cart-workspace-filters"><label><span>Buscar carrinho ou colaborador</span><input type="search" id="cart-search" placeholder="Buscar carrinho ou colaborador" oninput="renderCarrinhos()"></label><label><span>Situação</span><select id="cart-status-filter" onchange="renderCarrinhos()"><option value="">Todas as situações</option><option value="logado">Em uso</option><option value="deslogado">Devolvidos</option><option value="nc">Com pendência</option><option value="unknown">Sem registro</option></select></label><label><span>Ordenar por</span><select id="cart-sort" onchange="renderCarrinhos()"><option value="attention">Pendências primeiro</option><option value="number">Número do carrinho</option><option value="recent">Registro mais recente</option></select></label></div></div>
             <div id="cart-base-sections"></div>
             <div class="table-footer" id="cart-footer" style="border-top:1px solid var(--bd); margin-top:4px; padding-top:12px;">–</div>
+            <p id="cart-model-help">Modelo ilustrativo baseado no carrinho da oficina. Arraste para girar; clique ou pressione Enter para abrir as gavetas. Confira as ferramentas nas fotos da operação.</p>
           </div>
         </div>
 
@@ -344,6 +343,23 @@
       </div>
 
       <!-- Gestão de celulares: equipe e responsabilidade confirmadas no servidor. -->
+      <section class="panel" id="panel-agente" aria-label="Central de alertas">
+        <header class="agent-header"><div><p class="agent-eyebrow">Assistente da operação</p><h1>Um olhar a mais para a oficina.</h1><p>Ferramentas, evidências e celulares que precisam da atenção do líder.</p></div><button type="button" class="btn-primary" id="agent-refresh" onclick="VammoAgent.refresh()">Atualizar central</button></header>
+        <div id="agent-message" class="phones-message" role="status" hidden></div>
+        <section id="agent-auth" class="phones-auth" hidden><h2>Confirme sua conta Vammo</h2><p>Os alertas e as evidências são restritos à sua equipe.</p><div id="agent-google-button"></div></section>
+        <div id="agent-content" hidden>
+          <section class="agent-health" id="agent-health" aria-label="Estado do monitoramento"></section>
+          <div class="agent-stats" id="agent-stats"></div>
+          <div class="agent-toolbar"><label>Equipe<select id="agent-base" onchange="VammoAgent.changeBase()"></select></label><label>Categoria<select id="agent-category" onchange="VammoAgent.render()"><option value="">Ferramentas e celulares</option><option value="tools">Ferramentas</option><option value="phones">Celulares</option></select></label><label>Situação<select id="agent-status" onchange="VammoAgent.render()"><option value="active">Pedem atenção</option><option value="in_review">Em conferência</option><option value="checked">Conferidos</option><option value="cleared">Sinal não persiste</option><option value="all">Todos</option></select></label><label>Buscar<input type="search" id="agent-search" placeholder="Carrinho, ferramenta ou celular" oninput="VammoAgent.render()"></label></div>
+          <div class="agent-list-heading"><h2>O que precisa ser conferido</h2><button type="button" onclick="VammoAgent.scan()">Conferir celulares agora</button></div>
+          <div id="agent-alerts" class="agent-alerts" aria-live="polite"></div>
+          <section class="agent-investigation"><div class="agent-section-heading"><div><p class="agent-eyebrow">Encontre o intervalo, confira as evidências</p><h2>Investigar uma ferramenta</h2></div><span class="agent-tag">Com revisão do líder</span></div><p>Compare a última presença identificável com o primeiro sinal posterior de ausência. Fotos inconclusivas ficam indicadas na linha do tempo.</p><form id="agent-investigation-form" onsubmit="event.preventDefault();VammoAgent.investigate()"><label>Carrinho<select id="agent-cart" onchange="VammoAgent.renderTools()" required></select></label><label>Ferramenta<select id="agent-tool" required></select></label><button class="btn-primary" type="submit" id="agent-investigate">Ver evidências</button></form><p id="agent-coverage" class="agent-coverage"></p><p id="agent-vision-status" class="agent-coverage"></p></section>
+          <section id="agent-report" class="agent-report" hidden aria-live="polite"></section>
+          <details id="agent-settings" class="agent-settings" hidden><summary>Configurar monitoramento e limites</summary><form id="agent-settings-form" onsubmit="VammoAgent.saveSettings(event)"><label class="agent-checkbox"><input type="checkbox" id="agent-enabled">Monitorar a operação a cada 15 minutos</label><label class="agent-checkbox"><input type="checkbox" id="agent-vision-enabled">Processar a fila de análise visual</label><div id="agent-limit-fields" class="agent-limit-fields"></div><label>Máximo de registros enviados para IA por dia<input id="agent-daily-limit" type="number" min="1" max="500" required></label><button type="submit" class="btn-primary">Salvar configuração</button></form></details>
+        </div>
+        <dialog id="agent-dialog" class="phones-dialog" aria-labelledby="agent-dialog-title"><div id="agent-dialog-content"></div></dialog>
+      </section>
+
       <section class="panel" id="panel-frota" aria-label="Gestão de celulares">
         <header class="phones-header"><div><h1>Gestão de celulares</h1><p>Consulte os aparelhos da equipe, localize e registre a troca de responsável.</p></div><button type="button" class="btn-primary" id="phones-refresh" onclick="VammoPhones.refresh()">Atualizar celulares</button></header>
         <div id="phones-message" class="phones-message" role="status" hidden></div>
@@ -903,6 +919,9 @@
 <script src="assets/js/domain.js"></script>
 <script src="assets/js/interface.js"></script>
 <script src="assets/js/phones.js"></script>
+<script src="assets/js/agent.js"></script>
+<script src="assets/js/carts-ui.js"></script>
+<script src="assets/js/cart-3d.js"></script>
 <script src="assets/js/gestor.js"></script>
 </body>
 </html>

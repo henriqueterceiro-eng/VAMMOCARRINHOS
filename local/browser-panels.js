@@ -2,7 +2,7 @@ async (page) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   const overflow = [];
-  for (const id of ['carrinhos', 'nc', 'registros', 'estoque', 'perfis', 'frota', 'colab', 'links', 'logs', 'config', 'dashboard']) {
+  for (const id of ['carrinhos', 'agente', 'nc', 'registros', 'estoque', 'perfis', 'frota', 'colab', 'links', 'logs', 'config', 'dashboard']) {
     await page.evaluate(id => showPanel(id), id);
     await page.waitForTimeout(80);
     for (const width of [360, 390, 768, 1280]) {
@@ -36,5 +36,5 @@ async (page) => {
   });
   if (!qr.whiteMargin || qr.width <= 240) throw new Error('QR label is missing the quiet zone');
   await page.evaluate(() => closeCartQR());
-  return { errors, dimensions, overflow, qr, panels: 11, layouts: 44 };
+  return { errors, dimensions, overflow, qr, panels: 12, layouts: 48 };
 }

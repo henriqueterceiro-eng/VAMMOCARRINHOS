@@ -597,9 +597,10 @@ function showPanel(id) {
   document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
   document.getElementById('panel-' + id).classList.add('active');
   document.querySelector(`[data-panel="${id}"]`)?.classList.add('active');
-  const titles = { perfis:'Perfis de carrinho', frota:'Gestão de celulares', dashboard:'Visão geral', registros:'Registros', nc:'Não Conformidades', carrinhos:'Carrinhos', estoque:'Estoque por Base', colab:'Colaboradores', links:'Links de Acesso', logs:'Logs de Auditoria', config:'Configurações' };
+  const titles = { agente:'Central de alertas', perfis:'Perfis de carrinho', frota:'Gestão de celulares', dashboard:'Visão geral', registros:'Registros', nc:'Não Conformidades', carrinhos:'Gestão de carrinhos', estoque:'Estoque por Base', colab:'Colaboradores', links:'Links de Acesso', logs:'Logs de Auditoria', config:'Configurações' };
   document.getElementById('top-title').textContent = titles[id] || id;
   VammoUI.panelChanged(id);
+  VammoCart3D.visibility(id === 'carrinhos');
   closeSidebar();
 
   if (id === 'dashboard') renderDashboard();
@@ -609,6 +610,7 @@ function showPanel(id) {
   if (id === 'perfis') { renderPerfis(); syncPerfisFromGAS(); }
   if (id === 'estoque') { renderEstoque(); syncEstoqueFromGAS(); syncGameStartFromGAS(); }
   if (id === 'frota') { renderFrota(); refreshPresence(); }
+  if (id === 'agente') VammoAgent.refresh();
   if (id === 'nc') syncNCsComServidor(true); // silent: alinha local com servidor ao abrir
   if (id === 'colab') renderColab();
   if (id === 'links') renderLinks();
@@ -1535,214 +1537,7 @@ function computeCartState(nome, recs) {
   return { status, last, ncAbertas: abertas };
 }
 
-function renderCarrinhos() {
-  // Carrinho com NC aberta que NÃO está no cadastro também ganha card. Antes esta tela só
-  // iterava getCarts() (= defaultCarts MC01-35/OC01-50/SC01-06 ∪ cartsGet), então MC 36, MC 37,
-  // MC 39 e Q01 não existiam aqui — e o MC 37, com 11 NCs abertas desde 15/07, ficava invisível
-  // justamente no painel onde o supervisor trabalha. No painel NC elas apareciam (renderNC lê
-  // _serverOpenNCs direto), o que dava o sintoma "a NC existe mas no carrinho não aparece". (fix)
-  const carts = getCarts().slice();
-  const jaTem = new Set(carts.map(c => normalizeCartName(c.nome)));
-  (_serverOpenNCs || []).forEach(nc => {
-    const nome = normalizeCartName(nc.carrinho);
-    if (!nome || jaTem.has(nome)) return;
-    jaTem.add(nome);
-    carts.push({ nome, base: getCartBase(nc.carrinho), _foraDoCadastro: true });
-  });
-  // Idem para carrinho com CHECK-IN ABERTO no servidor fora do cadastro (MC 36-39, R22…): sem card
-  // não há Forçar checkout, e o mecânico preso nele não tinha como ser destravado. (fix 13/11)
-  Object.keys(_serverLastByCart || {}).forEach(k => {
-    const r = _serverLastByCart[k];
-    if (!r || r.tipo !== 'checkin' || jaTem.has(k)) return;
-    jaTem.add(k);
-    carts.push({ nome: k, base: getCartBase(k), _foraDoCadastro: true });
-  });
-  const recs  = getRecords();
-  const q     = (document.getElementById('cart-search')?.value || '').toLowerCase();
-
-  const visibleBases = viewableBases();
-  // No modo supervisor: força tab ativa pra base dele
-  if (isSupervisor()) _currentBaseTab = _SUPERVISOR_BASE;
-
-  // ── Chips de cadastro agrupados por base (supervisor não cadastra; esconde o container)
-  const chipsContainer = document.getElementById('cart-chips-by-base');
-  const cadastroContainer = chipsContainer?.closest('[data-role-only="gestor"]') || chipsContainer;
-  if (chipsContainer) {
-    if (isSupervisor()) {
-      chipsContainer.innerHTML = '';
-    } else {
-      chipsContainer.innerHTML = BASES.map(b => {
-        const list = carts.filter(c => c.base === b);
-        const chipsHtml = list.length
-          ? list.map(c => `<span class="cart-chip">${c.nome}<button onclick="removeCart('${c.nome}')" title="Remover">×</button></span>`).join('')
-          : `<span style="color:var(--gr);font-size:13px;">Nenhum carrinho.</span>`;
-        return `
-          <div style="margin-bottom:14px;">
-            <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">
-              <div style="font-family:'Barlow Condensed',sans-serif;font-size:12px;color:var(--gr);letter-spacing:2px;text-transform:uppercase;font-weight:800;">Base ${b} <span style="color:var(--w2);">(${list.length})</span></div>
-              <button class="btn-sm btn-az" style="padding:2px 10px;font-size:11px;" onclick="addCartSequencial('${b}')" title="Cadastra o próximo número da sequência de ${b}">+ Novo carrinho</button>
-            </div>
-            <div class="cart-list-chips">${chipsHtml}</div>
-          </div>`;
-      }).join('');
-    }
-  }
-
-  // ── Tabs por base
-  const tabsEl = document.getElementById('cart-base-tabs');
-  const sectionsEl = document.getElementById('cart-base-sections');
-  if (!tabsEl || !sectionsEl) return;
-
-  // Contadores por base p/ exibir no chip
-  const tabs = visibleBases.map(b => {
-    const list = carts.filter(c => c.base === b);
-    return { base: b, total: list.length };
-  });
-  tabsEl.innerHTML = tabs.map(t =>
-    `<button class="base-tab ${t.base===_currentBaseTab?'active':''}" onclick="setBaseTab('${t.base}')">
-       ${t.base} <span class="count">${t.total}</span>
-     </button>`
-  ).join('');
-
-  // Stats globais (filtrados pra bases visíveis) + breakdown por base
-  let totLog=0, totDeslog=0, totSem=0, totNC=0;
-  const porBase = {}; // base → {log, deslog, sem, nc, total}
-  visibleBases.forEach(b => porBase[b] = { log:0, deslog:0, sem:0, nc:0, total:0 });
-  carts.filter(c => visibleBases.includes(c.base)).forEach(c => {
-    const st = computeCartState(c.nome, recs);
-    porBase[c.base].total++;
-    if (st.status === 'logado') { totLog++; porBase[c.base].log++; }
-    else if (st.status === 'deslogado') { totDeslog++; porBase[c.base].deslog++; }
-    else { totSem++; porBase[c.base].sem++; }
-    if (st.ncAbertas.length > 0) { totNC++; porBase[c.base].nc++; }
-  });
-  const miniEl = document.getElementById('cart-stats-mini');
-  if (miniEl) {
-    // Cards principais (totais VAMMO) — mantidos
-    const principais = `
-      <div class="stat-card"><div class="sc-label">Em uso</div><div class="sc-num sc-gn">${totLog}</div><div class="sc-sub">mecânico em uso</div></div>
-      <div class="stat-card"><div class="sc-label">Devolvidos</div><div class="sc-num">${totDeslog}</div><div class="sc-sub">parados</div></div>
-      <div class="stat-card"><div class="sc-label">Com NC aberta</div><div class="sc-num sc-yw">${totNC}</div><div class="sc-sub">requer atenção</div></div>
-      <div class="stat-card"><div class="sc-label">Sem registro</div><div class="sc-num">${totSem}</div><div class="sc-sub">sem dados no hist?rico carregado</div></div>
-    `;
-    // Cards menores por base (não mostra se for supervisor — só vê 1 base)
-    const porBaseCards = (visibleBases.length > 1)
-      ? `<div style="grid-column:1 / -1;margin-top:4px;">
-          <div style="font-family:'Barlow Condensed',sans-serif;font-size:14px;font-weight:800;letter-spacing:1.5px;color:var(--gr);text-transform:uppercase;margin-bottom:8px;">Detalhe por Base</div>
-          <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:10px;">
-            ${visibleBases.map(b => {
-              const s = porBase[b];
-              return `<div style="background:var(--c2);border:1px solid var(--bd);border-radius:8px;padding:10px 12px;">
-                <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px;">
-                  <span style="font-family:'Barlow Condensed',sans-serif;font-size:17px;font-weight:900;letter-spacing:1.5px;color:var(--az);">📍 ${b.toUpperCase()}</span>
-                  <span style="font-size:12px;color:var(--gr);">${s.total} cart${s.total!==1?'s':''}</span>
-                </div>
-                <div style="display:grid;grid-template-columns:repeat(4, 1fr);gap:4px;text-align:center;">
-                  <div title="Logados">
-                    <div style="font-family:'Barlow Condensed',sans-serif;font-size:32px;font-weight:900;color:var(--gn);line-height:1;">${s.log}</div>
-                    <div style="font-size:11px;color:var(--gr);text-transform:uppercase;letter-spacing:.5px;">Log</div>
-                  </div>
-                  <div title="Deslogados">
-                    <div style="font-family:'Barlow Condensed',sans-serif;font-size:32px;font-weight:900;color:var(--w2);line-height:1;">${s.deslog}</div>
-                    <div style="font-size:11px;color:var(--gr);text-transform:uppercase;letter-spacing:.5px;">Desl</div>
-                  </div>
-                  <div title="Com NC aberta">
-                    <div style="font-family:'Barlow Condensed',sans-serif;font-size:32px;font-weight:900;color:${s.nc>0?'var(--yw)':'var(--gr)'};line-height:1;">${s.nc}</div>
-                    <div style="font-size:11px;color:var(--gr);text-transform:uppercase;letter-spacing:.5px;">NC</div>
-                  </div>
-                  <div title="Sem registro">
-                    <div style="font-family:'Barlow Condensed',sans-serif;font-size:32px;font-weight:900;color:var(--gr);line-height:1;">${s.sem}</div>
-                    <div style="font-size:11px;color:var(--gr);text-transform:uppercase;letter-spacing:.5px;">S/R</div>
-                  </div>
-                </div>
-              </div>`;
-            }).join('')}
-          </div>
-        </div>`
-      : '';
-    miniEl.innerHTML = principais + porBaseCards;
-  }
-
-  // Seções: uma por base, mas só a ativa visível
-  sectionsEl.innerHTML = visibleBases.map(b => {
-    const list = carts.filter(c => c.base === b && (!q || c.nome.toLowerCase().includes(q)));
-    if (!list.length) {
-      return `<div class="base-section ${b===_currentBaseTab?'active':''}" data-base="${b}">
-        <div style="color:var(--gr);font-size:13px;padding:16px 0;">Nenhum carrinho ${q?'corresponde ao filtro':'cadastrado'}.</div>
-      </div>`;
-    }
-    const cardsHtml = list.map(c => {
-      const st = computeCartState(c.nome, recs);
-      const cls = 'st-' + (st.status === 'logado' ? 'logado' : st.status === 'deslogado' ? 'deslogado' : 'sem-reg');
-      const hasNC = st.ncAbertas.length > 0;
-      const label = st.status === 'logado' ? 'Em uso' : st.status === 'deslogado' ? 'Devolvido' : 'Sem registro recente';
-      const mec  = st.last ? st.last.mecanico : '';
-      const hora = st.last ? new Date(st.last.ts).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}) : '';
-      const data = st.last ? new Date(st.last.ts).toLocaleDateString('pt-BR') : '';
-      // recId pro click: prioriza último COM fotos (skip force-checkouts), fallback no último em si
-      const nameN = normalizeCartName(c.nome);
-      const lastComFotos = recs.find(r => normalizeCartName(r.carrinho) === nameN && r.fotos && ['sup','inf','elv'].some(k => typeof r.fotos[k] === 'string' && r.fotos[k]));
-      const recIdAttr = (lastComFotos && lastComFotos.id) || (st.last && st.last.id) || ''; // registro do servidor não tem id
-      const forceBtn = st.status === 'logado'
-        ? `<button class="cart-force-btn" onclick="event.stopPropagation(); forcarCheckout('${c.nome}', '${mec.replace(/'/g,'')}')" title="Forçar checkout">🔓 Forçar checkout</button>`
-        : '';
-      // Liberar digitação manual de QR (uso único) — supervisor de base usa direto no card
-      const manualBtn = _manualPend[c.nome]
-        ? `<button class="cart-force-btn" disabled style="opacity:.6">⏳ Liberando…</button>`
-        : (_manualGrants.indexOf(c.nome) >= 0)
-        ? `<button class="cart-force-btn" style="background:rgba(46,194,255,.16);color:#2EC2FF;border-color:rgba(46,194,255,.6)" onclick="event.stopPropagation(); liberarManualCart('${c.nome}')" title="Já liberado (1x), aguardando uso">✅ QR manual liberado (1x)</button>`
-        : `<button class="cart-force-btn" onclick="event.stopPropagation(); liberarManualCart('${c.nome}')" title="Liberar digitação manual do QR só pra este carrinho (1 uso)">⌨️ Liberar QR manual</button>`;
-      // Presença (só p/ logado). online=verde ONLINE · offline=vermelho piscando OFFLINE · sem cadastro=cinza
-      const PHONE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.6"/><line x1="10.4" y1="18.5" x2="13.6" y2="18.5"/></svg>';
-      const PHONE_SVG_SLASH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.6"/><line x1="10.4" y1="18.5" x2="13.6" y2="18.5"/><line x1="3.5" y1="2.5" x2="20.5" y2="21.5"/></svg>';
-      let phoneBadge = '';
-      if (st.status === 'logado' && _presLoaded) {
-        const dev = mecDevice(mec); // {online,battery} ou null (sem celular)
-        let bcls, bsvg, btxt, batt='';
-        if (dev) {
-          bcls = dev.online ? 'on' : 'alert';
-          bsvg = PHONE_SVG;
-          btxt = dev.online ? 'ONLINE' : 'OFFLINE';
-          if (dev.battery !== null && dev.battery !== undefined)
-            batt = `<span class="cpb-batt">${batterySvg(dev.battery)} ${dev.battery}%</span>`;
-        } else { bcls='nodev'; bsvg=PHONE_SVG_SLASH; btxt='S/ CADASTRO'; }
-        phoneBadge = `<div class="ccv-phone-badge ${bcls}"><span>${bsvg}</span><span class="ccv-phone-txt"><span class="cpb-label">Celular VAMMO</span><span class="cpb-line"><span class="cpb-status">${btxt}</span>${batt}</span></span></div>`;
-      }
-      // Cor do perfil só quando ONLINE (logado): Mecânico=verde, Diagnóstico=azul, Qualidade=roxo
-      const perfil = getCartPerfil(c.nome);
-      const perfilCor = PERFIL_CORES[perfil] || '#22c55e';
-      const logadoStyle = st.status === 'logado' ? `border-color:${perfilCor};box-shadow:inset 0 0 0 1px ${perfilCor}40;` : '';
-      const perfilTag = st.status === 'logado' ? `<span style="display:inline-block;margin-top:5px;font-size:9.5px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;padding:1px 8px;border-radius:999px;background:${perfilCor}22;color:${perfilCor};border:1px solid ${perfilCor}66;">${perfil}</span>` : '';
-      return `<div class="cart-card-v3 ${cls} ${hasNC?'has-nc':''}" style="${logadoStyle}" onclick="openCartDetail('${c.nome}', '${recIdAttr}')">
-        ${hasNC ? `<div class="ccv-flag">⚠ ${st.ncAbertas.length} NC</div>` : ''}
-        <div>
-          <div class="ccv-id">${c.nome}</div>
-          <div class="ccv-status">${label}</div>
-          ${perfilTag}
-          ${phoneBadge}
-          ${st.status === 'logado' ? osBadgeHtml(mec, st.last ? st.last.ts : '') : ''}
-          ${st.status === 'logado' ? reparoPillHtml(mec) : ''}
-          ${st.status === 'logado' ? flagIotHtml(mec) : ''}
-        </div>
-        <div>
-          ${mec ? `<div class="ccv-mec">👤 ${mec}</div>` : ''}
-          ${hora ? `<div class="ccv-time">${data} · ${hora}</div>` : ''}
-          ${forceBtn}
-          ${manualBtn}
-        </div>
-      </div>`;
-    }).join('');
-    return `<div class="base-section ${b===_currentBaseTab?'active':''}" data-base="${b}">
-      <div class="cart-grid">${cardsHtml}</div>
-    </div>`;
-  }).join('');
-
-  const footEl = document.getElementById('cart-footer');
-  if (footEl) {
-    const ativaCount = carts.filter(c => c.base === _currentBaseTab && (!q || c.nome.toLowerCase().includes(q))).length;
-    footEl.textContent = `Base ${_currentBaseTab}: ${ativaCount} carrinho(s) · Total geral: ${carts.length}`;
-  }
-}
+function renderCarrinhos() { return VammoCarts.render(); }
 
 function openCartDetail(nome, recId) {
   // Se houver registro, abre o modal de detalhe existente; senão mostra resumo simples
@@ -4778,7 +4573,7 @@ function renderActivePanel() {
   const renderers = {
     dashboard: renderDashboard, carrinhos: renderCarrinhos, registros: renderRegistros,
     nc: renderNC, estoque: renderEstoque, perfis: renderPerfis, frota: renderFrota,
-    colab: renderColab, links: renderLinks, logs: renderLogs, config: renderConfig
+    colab: renderColab, links: renderLinks, logs: renderLogs, config: renderConfig, agente: VammoAgent.render
   };
   renderers[id]?.();
 }
@@ -5815,6 +5610,8 @@ function bootApp() {
   aplicarRoleSupervisor();
   renderDashboard();
   iniciarAutoSync();
+  setTimeout(() => VammoAgent.refresh(), 3500);
+  setInterval(() => { if (VammoPhones.credential()) VammoAgent.refresh(); }, 60000);
   syncEstoqueFromGAS();
   syncPerfisFromGAS();
   syncNCsComServidor(true);

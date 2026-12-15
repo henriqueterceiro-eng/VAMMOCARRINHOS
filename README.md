@@ -10,13 +10,28 @@ Apps de gestão, conferência do mecânico e acompanhamento do encarregado. HTML
 - `assets/js/qr-scanner.js`: câmera, leitura ao vivo, leitura por foto e liberação dos recursos.
 - `assets/js/interface.js`: navegação, etapas, estados de sincronização e componentes comuns.
 - `assets/js/phones.js`: gestão de celulares, última posição, troca de responsável, devolução e histórico.
+- `assets/js/carts-ui.js` e `assets/css/carts.css`: grade escolhida na proposta 2, com informações operacionais e o modelo do carrinho dentro de cada card.
+- `assets/js/cart-3d.js`: um renderizador WebGL compartilhado entre os cards visíveis, com giro/gavetas independentes e imagem de reserva.
+- `assets/js/agent.js`: central de alertas e investigação de ferramentas por histórico e evidências.
 - `backend/presence`: conector Apps Script do Headwind e API autenticada de celulares; ver o README dessa pasta.
 - `assets/css/interface.css`: identidade visual comum e responsividade. Os arquivos por app preservam os componentes específicos.
-- `assets/vendor`: jsQR 1.4.0 e qrcodejs 1.0.0, com licenças. O leitor funciona sem consultar CDN.
+- `assets/vendor`: jsQR 1.4.0, qrcodejs 1.0.0 e Three.js 0.187.0, com licenças. Leitor e visualização não dependem de CDN.
 - `sw.js`: cache somente dos arquivos do mecânico; rede primeiro, cache em falha. Não intercepta Google login nem Apps Script.
 - `local`: scripts de validação; não são dependências dos apps.
 
 ## Rodar localmente
+
+Para revisar sem tocar no app oficial, use o pacote separado de demonstração:
+
+```powershell
+node local/build-demo.mjs
+```
+
+Ele é gerado em `output/Vammo-Carrinhos-Demo-Offline/`. No Windows, abrir `INICIAR-DEMO.cmd` inicia a demonstração em `http://127.0.0.1:8837/`, com todos os arquivos locais, dados fictícios, login simulado e armazenamento separado. Não requer Node/Python para usar o pacote pronto. `PARAR-DEMO.cmd` encerra o servidor. A demo inclui gestor, líder, mecânico e encarregado e pode ser reiniciada pelo próprio app. Nunca publicar esse pacote como versão oficial.
+
+As fontes locais do pacote estão em `assets/vendor/demo-fonts/`, com licenças OFL. O builder só precisa baixar fontes na primeira preparação se esses arquivos não existirem. Para conferir o pacote: `node local/demo-package.test.cjs`. O teste real de navegação sem internet está em `local/browser-demo.js`; ele usa o servidor local do pacote e não instala mocks de rede do Playwright. Evidências e limites em `local/REVISAO-OFFLINE-2026-12-14.md`.
+
+Para desenvolvimento com os serviços existentes:
 
 ```powershell
 python -m http.server 8796 --bind 127.0.0.1
@@ -31,6 +46,8 @@ node local/domain.test.cjs
 node local/check-source.cjs
 node local/phones.test.cjs
 node local/phones-adapters.test.cjs
+node local/agent.test.cjs
+node local/agent-worker.test.cjs
 ```
 
 Para os cenários de navegador, abrir uma sessão do Playwright CLI, executar primeiro `local/browser-setup.js` com `run-code` e fazer login usando **Entrar para teste**. Depois executar os cenários de `browser-panels.js`, `browser-mechanic.js`, `browser-scanner.js`, `browser-resilience.js` e `browser-supervisor.js` na mesma sessão. Os arquivos são funções aceitas por `playwright-cli run-code`; as chamadas externas são interceptadas pelo setup.
@@ -38,6 +55,12 @@ Para os cenários de navegador, abrir uma sessão do Playwright CLI, executar pr
 Os testes usam registros fictícios. Nunca executar a suíte funcional contra o endereço de produção. Para detalhes dos resultados e limites, ver `local/REVISAO-2026-12-11.md`.
 
 Para celulares, executar `browser-setup.js`, depois `browser-phones-setup.js`, `browser-phones.js` e `browser-phones-scope.js`, nessa ordem. As chamadas de leitura e escrita ao Headwind ficam simuladas. Os testes exercitam transferência, histórico, equipe do supervisor, confirmação física e recuperação após timeout.
+
+Para o agente e os cards 3D, instalar também `browser-agent-setup.js` antes do login. Executar `browser-agent.js` e `browser-fleet-3d.js`. O segundo cenário verifica os modelos por card, teclado, filtros, QR, celular e perda do contexto gráfico. Não há uma vitrine 3D separada da grade. A renderização para quando não há mudança e não desenha os cards fora da tela.
+
+O modelo foi construído a partir da foto fornecida: estrutura azul, duas gavetas claras, prateleiras e rodízios. Ele é ilustrativo; a análise das ferramentas usa as fotos reais publicadas. O bundle Three.js foi preparado com esbuild 0.28.2; a fonte temporária fica ignorada em `local/three-build/`.
+
+O funcionamento e a ativação do agente estão descritos em `backend/presence/AGENTE.md`. A análise visual precisa de `OPENAI_API_KEY` no servidor e da ativação pela gestão central. Os testes usam respostas simuladas e não comprovam precisão visual em fotos reais da oficina.
 
 ## Publicação e atualização
 

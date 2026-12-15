@@ -279,6 +279,7 @@ function doPost(e) {
   try {
     var data = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     if (String(data._action || '').indexOf('phones.') === 0) return out_(phonesDispatch_(data), '');
+    if (String(data._action || '').indexOf('agent.') === 0) return out_(agentDispatch_(data), '');
     if (data._action === 'perfisSet') {
       P_().setProperty('PERFIS_CONFIG', JSON.stringify(data.config || {}));
       return out_({ ok: true });

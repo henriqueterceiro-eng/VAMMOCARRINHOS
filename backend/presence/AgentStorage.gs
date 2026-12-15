@@ -1,0 +1,119 @@
+function agentWithLock_(work) {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) PhonesDomain.fail('BUSY', 'Outra conferência está sendo salva. Tente novamente em instantes.');
+  try { return work(); } finally { lock.releaseLock(); }
+}
+function agentStore_() {
+  var cache = {}, tabs = {};
+  function sheet(name, create) {
+    if (tabs[name]) return tabs[name];
+    var properties = P_(), id = properties.getProperty('CELULARES_SHEET_ID') || properties.getProperty('FROTA_SHEET_ID');
+    if (!id && !create) return null;
+    if (!id) { id = SpreadsheetApp.create('Gestão de celulares Vammo').getId(); properties.setProperty('CELULARES_SHEET_ID', id); }
+    var book = SpreadsheetApp.openById(id), tab = book.getSheetByName(name);
+    if (!tab && create) { tab = book.insertSheet(name); tab.appendRow(['Chave', 'Base', 'AtualizadoEm', 'Conteudo_JSON']); tab.setFrozenRows(1); }
+    if (tab) tabs[name] = tab;
+    return tab;
+  }
+  function all(name) {
+    if (cache[name]) return cache[name];
+    var tab = sheet(name, false), values = tab && tab.getLastRow() > 1 ? tab.getRange(2, 1, tab.getLastRow() - 1, 4).getValues() : [];
+    var out = {};
+    values.forEach(function (row, index) {
+      try { out[String(row[0])] = { row: index + 2, value: JSON.parse(row[3]) }; }
+      catch (_) { PhonesDomain.fail('AGENT_STATE_INVALID', 'Um registro do agente precisa de revisão. A leitura não foi apresentada como completa.'); }
+    });
+    return cache[name] = out;
+  }
+  return {
+    all: function (name) { var data = all(name), out = {}; Object.keys(data).forEach(function (key) { out[key] = data[key].value; }); return out; },
+    get: function (name, key) { return all(name)[key]?.value || null; },
+    put: function (name, key, value) {
+      var encoded = JSON.stringify(value);
+      if (encoded.length > 45000) PhonesDomain.fail('AGENT_RESULT_TOO_LARGE', 'Esta análise excedeu o tamanho permitido. Reduza o catálogo deste carrinho.');
+      var existing = all(name)[key], tab = sheet(name, true);
+      var row = existing ? existing.row : tab.getLastRow() + 1;
+      tab.getRange(row, 1, 1, 4).setValues([[key, value.base || '', new Date().toISOString(), encoded]]);
+      SpreadsheetApp.flush(); cache[name][key] = { row: row, value: value };
+    },
+    appendMany: function (name, updates) {
+      var data = all(name), keys = Object.keys(updates);
+      if (keys.some(function (key) { return !!data[key]; })) PhonesDomain.fail('AGENT_CONFLICT', 'A fila mudou durante a gravação. Atualize a consulta.');
+      var now = new Date().toISOString(), values = keys.map(function (key) { var value = updates[key], encoded = JSON.stringify(value); if (encoded.length > 45000) PhonesDomain.fail('AGENT_RESULT_TOO_LARGE', 'Uma análise excedeu o tamanho permitido.'); return [key, value.base || '', now, encoded]; });
+      if (values.length) { var tab = sheet(name, true); tab.getRange(tab.getLastRow() + 1, 1, values.length, 4).setValues(values); SpreadsheetApp.flush(); }
+      delete cache[name];
+    },
+    putMany: function (name, updates) {
+      var data = all(name), now = new Date().toISOString();
+      Object.keys(updates).forEach(function (key) { data[key] = { value: updates[key] }; });
+      var values = Object.keys(data).map(function (key) { var value = data[key].value, encoded = JSON.stringify(value); if (encoded.length > 45000) PhonesDomain.fail('AGENT_RESULT_TOO_LARGE', 'Um alerta excedeu o tamanho permitido.'); return [key, value.base || '', now, encoded]; });
+      if (values.length) { sheet(name, true).getRange(2, 1, values.length, 4).setValues(values); SpreadsheetApp.flush(); }
+      delete cache[name];
+    }
+  };
+}
+function agentConfig_() {
+  var properties = P_(), raw = properties.getProperty('AGENT_ALERT_SETTINGS');
+  var limits = AgentDomain.settings(raw ? JSON.parse(raw) : {});
+  return { enabled: properties.getProperty('AGENT_ENABLED') === 'true', visionEnabled: properties.getProperty('AGENT_VISION_ENABLED') === 'true',
+    keyReady: !!properties.getProperty('OPENAI_API_KEY'), model: properties.getProperty('AGENT_OPENAI_MODEL') || 'gpt-6.3-astra',
+    dailyLimit: Math.max(1, Math.min(500, Number(properties.getProperty('AGENT_DAILY_LIMIT')) || 40)),
+    lookbackDays: Math.max(7, Math.min(365, Number(properties.getProperty('AGENT_LOOKBACK_DAYS')) || 90)), limits: limits };
+}
+function agentPhotoId_(url) {
+  if (typeof url !== 'string') return '';
+  var match = url.match(/^https:\/\/drive\.google\.com\/(?:uc\?[^#]*\bid=|file\/d\/)([A-Za-z0-9_-]{20,120})(?:[&#/?]|$)/);
+  return match ? match[1] : '';
+}
+function agentSource_() {
+  var cfg = agentConfig_(), book = SpreadsheetApp.openById(P_().getProperty('CARRINHOS_SHEET_ID') || PHONES_CARRINHOS_SHEET);
+  var tab = book.getSheetByName('Registros'), jsonTab = book.getSheetByName('JSON_Completo'), carts = book.getSheetByName('Carrinhos');
+  if (!tab || !jsonTab) PhonesDomain.fail('RECORDS_UNAVAILABLE', 'O histórico completo de carrinhos não está disponível.');
+  var cartBases = {}, records = [], byId = {}, malformed = 0, timestampConflicts = 0, now = Date.now(), start = now - cfg.lookbackDays * 86400000;
+  if (carts) carts.getDataRange().getValues().slice(1).forEach(function (row) { cartBases[AgentDomain.cart(row[0])] = String(row[1] || ''); });
+  if (tab.getLastRow() > 1) tab.getRange(2, 1, tab.getLastRow() - 1, 10).getValues().forEach(function (row) {
+    var ts = row[6] instanceof Date ? row[6].toISOString() : String(row[6] || ''), time = Date.parse(ts), name = AgentDomain.cart(row[2]);
+    if (!Number.isFinite(time) || time > now + 300000) { malformed++; return; }
+    if (time < start || !row[0] || ['checkin', 'checkout'].indexOf(String(row[1])) < 0) return;
+    var base = cartBases[name] || AgentDomain.base(name);
+    byId[String(row[0])] = { id: String(row[0]), ts: ts, tipo: String(row[1]), carrinho: name, base: base, mecanico: String(row[4] || ''), nc_count: Number(row[5]) || 0,
+      fotos: { sup: String(row[7] || ''), inf: String(row[8] || ''), elv: String(row[9] || '') }, ferramentas: {} };
+  });
+  if (jsonTab.getLastRow() > 1) jsonTab.getRange(2, 1, jsonTab.getLastRow() - 1, 2).getValues().forEach(function (row) {
+    var record = byId[String(row[0])]; if (!record) return;
+    try {
+      var data = JSON.parse(row[1]);
+      if (String(data.id) !== record.id || AgentDomain.cart(data.carrinho) !== record.carrinho || data.tipo !== record.tipo) { record.integrityIssue = true; malformed++; return; }
+      if (Date.parse(data.ts) !== Date.parse(record.ts)) { record.integrityIssue = true; timestampConflicts++; }
+      record.ferramentas = data.ferramentas && typeof data.ferramentas === 'object' && !Array.isArray(data.ferramentas) ? data.ferramentas : {};
+      ['sup', 'inf', 'elv'].forEach(function (slot) { if (!agentPhotoId_(record.fotos[slot]) && agentPhotoId_(data.fotos?.[slot])) record.fotos[slot] = data.fotos[slot]; });
+      record.forced = data.forced === true;
+    } catch (_) { malformed++; record.integrityIssue = true; }
+  });
+  Object.keys(byId).forEach(function (id) {
+    var record = byId[id];
+    ['sup', 'inf', 'elv'].forEach(function (slot) { if (!agentPhotoId_(record.fotos[slot])) record.fotos[slot] = ''; });
+    record.sourceHash = phonesHash_(JSON.stringify(record)); records.push(record);
+  });
+  records.sort(function (a, b) { return Date.parse(a.ts) - Date.parse(b.ts) || a.id.localeCompare(b.id); });
+  return { records: records, lookbackDays: cfg.lookbackDays, malformed: malformed, timestampConflicts: timestampConflicts };
+}
+function agentFacts_(records, store, cfg) {
+  var saved = store.all('Agente_Analises'), out = {};
+  records.forEach(function (record) {
+    var key = agentAnalysisKey_(record, cfg), value = saved[key];
+    if (value?.state === 'complete' && value.sourceHash === record.sourceHash) out[record.id] = value;
+  });
+  return out;
+}
+function agentAnalysisKey_(record, cfg) { return phonesHash_('vision-v1|' + cfg.model + '|' + record.sourceHash); }
+function agentSyncAlerts_(category, incoming, canSee) {
+  return agentWithLock_(function () {
+    var store = agentStore_(), before = store.all('Agente_Alertas'), now = new Date().toISOString();
+    var merged = AgentDomain.mergeAlerts(before, incoming, now, category, canSee);
+    var updates = {};
+    Object.keys(merged).forEach(function (id) { if (JSON.stringify(merged[id]) !== JSON.stringify(before[id])) updates[id] = merged[id]; });
+    if (Object.keys(updates).length) store.putMany('Agente_Alertas', updates);
+    return merged;
+  });
+}

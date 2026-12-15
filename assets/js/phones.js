@@ -23,12 +23,13 @@
     state.credential = ''; state.devices = []; state.people = []; state.actor = null; state.loaded = false; state.pending.clear();
     if (typeof _presDevices !== 'undefined') { _presDevices = []; _presLoaded = false; }
     closeDialog(); closeDialog('phones-map');
+    document.dispatchEvent(new Event('vammo:logout'));
     try { sessionStorage.removeItem('vammo_phones_credential'); } catch (_) {}
     state.authRendered = false;
   }
   async function api(action, payload = {}) {
     const token = credential();
-    if (!token) { const error = new Error('Confirme sua conta para acessar os celulares.'); error.code = 'AUTH_REQUIRED'; throw error; }
+    if (!token) { const error = new Error('Confirme sua conta Google para acessar os dados da equipe.'); error.code = 'AUTH_REQUIRED'; throw error; }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 45000);
     try {
@@ -54,14 +55,19 @@
     $('phones-auth').hidden = false; $('phones-content').hidden = true;
     if (state.authRendered || !window.google?.accounts?.id) return;
     state.authRendered = true;
+    authorize($('phones-google-button'), refresh);
+  }
+  function authorize(container, onSuccess) {
+    if (!container || !window.google?.accounts?.id) return false;
     google.accounts.id.initialize({ client_id: GOOGLE_CLIENT_ID, hd: 'vammo.com', ux_mode: 'popup', auto_select: false,
       callback: response => {
         const profile = claims(response.credential || '');
         if (profile?.email?.toLowerCase() !== getStoredAuth()?.email?.toLowerCase()) { message('Entre com a mesma conta que está aberta no gestor.', 'error'); return; }
-        setCredential(response.credential); refresh();
+        setCredential(response.credential); onSuccess?.();
       } });
-    $('phones-google-button').replaceChildren();
-    google.accounts.id.renderButton($('phones-google-button'), { theme: 'outline', size: 'large', text: 'continue_with', width: 280 });
+    container.replaceChildren();
+    google.accounts.id.renderButton(container, { theme: 'outline', size: 'large', text: 'continue_with', width: 280 });
+    return true;
   }
   async function refresh(options = {}) {
     if (!$('phones-content')) return;
@@ -224,5 +230,5 @@
     if (action && !action.disabled) ({ map, history, transfer, reconcile })[action.dataset.phoneAction]?.(action.dataset.id);
   });
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && state.submitting) event.preventDefault(); });
-  window.VammoPhones = { setCredential, clear, render, refresh, changeBase, closeDialog, map };
+  window.VammoPhones = { setCredential, clear, render, refresh, changeBase, closeDialog, map, request: api, credential, authorize };
 })();

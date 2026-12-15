@@ -1,0 +1,27 @@
+# Demonstração offline antes da substituição do app
+
+A proposta 2 foi escolhida: grade clara com o modelo 3D dentro de cada card. O protótipo anterior com uma visualização separada foi removido. O modelo segue a referência fornecida: estrutura azul, duas gavetas claras, prateleiras e rodízios.
+
+## Pacote para revisão
+
+`node local/build-demo.mjs` gera `output/Vammo-Carrinhos-Demo-Offline/`. O ZIP entregue contém somente o aplicativo de demonstração e seus arquivos locais. O app oficial não carrega `demo-runtime.js`, e o pacote não contém backend Apps Script, chave, credencial ou histórico real.
+
+No Windows, `INICIAR-DEMO.cmd` abre um servidor local em `127.0.0.1:8837`. O servidor usa PowerShell/.NET, sem instalação de Node ou Python. `PARAR-DEMO.cmd` encerra somente esse servidor de demonstração. O pacote também tem um cache próprio para recarregar e navegar com o navegador offline.
+
+Todos os perfis e registros são fictícios. Há acesso de gestor, líder da Mooca, mecânico e acompanhamento do encarregado; casos de ferramenta ausente, lacuna visual, bateria baixa, comunicação antiga, cadastro duplicado e pessoa inativa. Transferências, histórico, conferências e um novo check-in ficam gravados só no armazenamento da demonstração.
+
+## Validação
+
+- 19 cenários passaram em Chrome com a internet do navegador desativada, sem interceptações externas de Playwright.
+- Login fictício, grade 3D, transferência João → Pedro, histórico, confirmação incerta e reconciliação sem duplicar passaram.
+- Investigação MC 03/Alicate de corte e suas seis imagens locais, conferência do líder, identidade por perfil e bloqueio de outra equipe passaram.
+- Registro completo do mecânico com QR por imagem, checklist, três fotos, assinatura e confirmação no armazenamento local passou. O acompanhamento da base recebeu o novo registro.
+- A página inicial recarregou offline. A tentativa de fetch para outro domínio foi bloqueada. Foram observadas zero requisições externas e zero exceções de JavaScript.
+- Uma chave de armazenamento criada fora da demonstração permaneceu intacta. Dados locais e bancos IndexedDB da demonstração têm prefixo próprio.
+- A grade real passou em 21 verificações de 3D e interação, 12 painéis em 48 layouts, e na regressão do mecânico, scanner, fila e offline. O agente passou em 41 verificações de evidências/autorização e 13 de fila/limite/lease. Os 45 testes de celulares e 20 de domínio também passaram.
+
+## Limites da demonstração
+
+O login, o Headwind e as respostas da IA são simulados. A janela de investigação é calculada pelas mesmas regras de evidência, usando fatos visuais fictícios. Nenhuma inferência real foi feita nas fotos da oficina. A versão oficial ainda precisa da chave OpenAI no servidor, validação de qualidade nas fotos reais e autorização posterior de publicação.
+
+O pacote de demonstração não deve ser publicado como app oficial. A publicação deve usar os arquivos de produção, sem o simulador. A câmera física e a lanterna dos aparelhos que apresentaram problema continuam dependendo de teste no equipamento real. A demo oferece foto de exemplo e QR por imagem para revisar o fluxo no computador.
