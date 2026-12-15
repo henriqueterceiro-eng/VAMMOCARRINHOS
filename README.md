@@ -77,3 +77,13 @@ Paleta: azul Vammo para ações (`#007ca8`), marinho para orientação (`#102b40
 O gestor abre com a operação: carrinhos em uso, devolvidos e pendências. Custos ficam em uma seção expansível. O cadastro de carrinhos fica separado da consulta diária. No celular, o menu fica recolhido. O mecânico escolhe **Pegar carrinho** ou **Devolver carrinho** e segue cinco etapas: identificação, conferência, fotos, assinatura e revisão. O fluxo apresenta instruções para recuperar a câmera e mantém a liberação manual vinculada ao supervisor.
 
 O desenho foi revisto para a rotina da oficina: removidos splash de quatro segundos, fundos com fotos, efeitos de vidro e avisos automáticos que interrompiam o início da operação. A informação de uso, as pendências e a próxima ação têm prioridade sobre os indicadores financeiros.
+
+## Reposição com aceite e guia de foto (protótipo offline)
+
+`assets/js/nc-workflow.js` e `backend/carrinhos/NcStockDomain.gs` implementam na demo solicitação pelo mecânico, separação, entrega pelo líder, aceite individual e fechamento da ocorrência exata. A baixa ocorre uma vez na entrega. Recusa mantém a NC aberta; retorno físico separa ferramenta utilizável de quarentena. Contagem divergente exige aprovação central independente e não sobrepõe movimentos posteriores.
+
+O novo fluxo está habilitado **somente na demonstração**, por `VAMMO_NC_FLOW`. Antes de ativá-lo no oficial, é necessária a integração autenticada e atômica no servidor de estoque, incluindo proteção dos escritores antigos. Ver [NC-ESTOQUE.md](backend/carrinhos/NC-ESTOQUE.md). Não publicar o simulador como app oficial.
+
+`camera-guide.js` oferece somente enquadramento e mantém a guia fora da foto capturada. O padrão de posições por ferramenta ainda precisa ser definido e aprovado em um carrinho real; ver [PADRAO-5S.md](local/PADRAO-5S.md). O cache do app do mecânico passou para `vammo-cart-sw-v3` com os quatro novos arquivos locais.
+
+Validação: `node local/nc-stock.test.cjs` para regras e autorização; `local/browser-nc-stock.js` na demo 8837 para o fluxo entre colaborador/líder/gestor e a guia da câmera.

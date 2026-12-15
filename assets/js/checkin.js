@@ -854,6 +854,7 @@ function authedAs(email, name) {
 
 function handleCredentialResponse(resp) {
   if (!resp || !resp.credential) return;
+  window.VammoNCFlow?.setCredential(resp.credential);
   const p = decodeJwtPayload(resp.credential);
   if (!p) return;
   const email = String(p.email||'').toLowerCase();
@@ -1533,10 +1534,12 @@ function abrirCamApp(slot, ev) {
     v.srcObject = stream;
     // Só libera o botão com um quadro de verdade na tela: os primeiros quadros podem vir pretos e
     // virar "foto" vazia. (fix 13/11)
-    const libera = () => { if (_camSlot === slot && _camStream === stream) { msg.textContent = ''; shot.disabled = false; } };
+    const libera = () => { if (_camSlot === slot && _camStream === stream && v.readyState >= 2 && v.videoWidth > 0) { msg.textContent = ''; shot.disabled = false; } };
     return v.play().catch(() => {}).then(() => {
       if (typeof v.requestVideoFrameCallback === 'function') v.requestVideoFrameCallback(() => setTimeout(libera, 250));
       else setTimeout(libera, 500);
+      // Um quadro já decodificado também permite captura se não chegar outro callback.
+      setTimeout(libera, 1200);
     });
   }).catch(err => {
     console.warn('câmera do app indisponível:', err);

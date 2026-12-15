@@ -24,6 +24,8 @@
 
 <link rel="stylesheet" href="assets/css/checkin.css">
 <link rel="stylesheet" href="assets/css/interface.css">
+<link rel="stylesheet" href="assets/css/nc-workflow.css">
+<link rel="stylesheet" href="assets/css/camera-guide.css">
 </head>
 <body class="app-checkin">
 <a class="skip-link" href="#main-content">Ir para o conteúdo</a>
@@ -246,7 +248,8 @@
 
   <!-- CÂMERA DO APP (foto sem sair do Chrome — fix 13/11) -->
   <div id="cam-ov" class="cam-ov hidden">
-    <video id="cam-video" playsinline muted autoplay></video>
+    <div class="cam-preview"><video id="cam-video" playsinline muted autoplay></video><svg id="cam-photo-guide" class="cam-photo-guide" viewBox="0 0 1000 700" preserveAspectRatio="none" aria-hidden="true"><path class="cam-guide-outline" d="M110 160V105H215M785 105H890V160M890 540V595H785M215 595H110V540"/><rect class="cam-guide-inner" x="110" y="105" width="780" height="490" rx="9"/><path class="cam-guide-center" d="M470 350h20m20 0h20M500 320v20m0 20v20"/></svg><p class="cam-guide-hint" id="cam-guide-hint">Enquadre toda a gaveta dentro das marcas.</p></div>
+    <button type="button" id="cam-guide-toggle" class="cam-guide-toggle" aria-pressed="true" aria-controls="cam-photo-guide">Guia de foto: ligada</button>
     <div class="cam-top" id="cam-titulo">📸 Foto</div>
     <div class="cam-msg" id="cam-msg"></div>
     <div class="cam-bar">
@@ -354,6 +357,8 @@
 <script src="assets/js/interface.js"></script>
 <script src="assets/js/qr-scanner.js"></script>
 <script src="assets/js/checkin.js"></script>
+<script src="assets/js/nc-workflow.js"></script>
+<script src="assets/js/camera-guide.js"></script>
 <!-- iframe oculto para receber o submit do form sem navegar a página -->
 <iframe name="gas-sink" style="display:none;" aria-hidden="true"></iframe>
 

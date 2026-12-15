@@ -7,8 +7,8 @@ for (const name of fs.readdirSync('assets/js')) {
   if (name.endsWith('.js')) new vm.Script(fs.readFileSync(path.join('assets/js', name), 'utf8'), { filename: name });
 }
 new vm.Script(fs.readFileSync('sw.js', 'utf8'), { filename: 'sw.js' });
-for (const name of fs.readdirSync('backend/presence')) {
-  if (name.endsWith('.gs')) new vm.Script(fs.readFileSync(path.join('backend/presence', name), 'utf8'), { filename: name });
+for (const directory of ['backend/presence','backend/carrinhos']) for (const name of fs.readdirSync(directory)) {
+  if (name.endsWith('.gs')) new vm.Script(fs.readFileSync(path.join(directory, name), 'utf8'), { filename: name });
 }
 JSON.parse(fs.readFileSync('backend/presence/appsscript.json', 'utf8'));
 for (const role of ['checkin', 'gestor', 'encarregado']) {

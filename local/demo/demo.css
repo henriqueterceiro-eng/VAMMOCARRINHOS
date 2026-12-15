@@ -4,3 +4,4 @@
 .demo-mode .top-bar{top:var(--demo-banner-height,54px)!important}
 .demo-mode.app-gestor .content{overflow:visible}
 .demo-mode #network-banner,.demo-mode #rhidgap-wrap{display:none!important}
+.demo-mode .cam-ov{top:var(--demo-banner-height,54px)}

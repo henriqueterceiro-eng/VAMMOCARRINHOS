@@ -17,4 +17,6 @@ assert.ok(launcher.toString('utf8').includes('[Net.IPAddress]::Loopback'));
 assert.ok(!files.some(file=>/Forge|PhonesAdapters|AgentVision|\.clasp/.test(file)));
 const worker=fs.readFileSync(path.join(root,'sw.js'),'utf8');assert.ok(worker.includes('vammo-demo-offline-'));assert.ok(!worker.includes('vammo-cart-sw-'));
 assert.ok(fs.readFileSync('vammo_cart_gestor.html','utf8').includes('demo-runtime.js')===false);
+assert.ok(!fs.readFileSync('vammo_cart_gestor.html','utf8').includes('VAMMO_NC_FLOW=true'));
+assert.ok(fs.readFileSync(path.join(root,'demo-runtime.js'),'utf8').includes('window.VAMMO_NC_FLOW=true'));
 console.log('Offline package: local dependencies, syntax, CSP, fictitious accounts, isolated scope and production-source separation passed ('+files.length+' files).');

@@ -1,6 +1,7 @@
 /* Included only in the isolated demo build. Never loaded by the official app. */
 (function () {
   'use strict';
+  window.VAMMO_NC_FLOW=true;
   const prefix='vammo_demo_v1:',nativeLocal=window.localStorage,nativeSession=window.sessionStorage;
   const root=new URL('.',location.href),stateKey=prefix+'server',calls=[];
   function storage(native) {
@@ -41,9 +42,10 @@
   if(!Object.keys(state.alerts).length)refreshAlerts();
   function actor(input){
     let profile;try{profile=JSON.parse(decodeURIComponent(escape(atob(input.credential.split('.')[1]))))}catch(_){throw Object.assign(new Error('Entre com uma conta de demonstração.'),{code:'AUTH_REQUIRED'})}
-    const central=profile.email==='gestor.demo@vammo.com',bases=central?['Mooca','Osasco','SBC','São Mateus','Campinas']:profile.email==='lider.demo@vammo.com'?['Mooca']:[];
+    const central=profile.email==='gestor.demo@vammo.com',person=state.people.find(p=>p.email===profile.email&&p.active),mechanic=String(input._action).startsWith('ncFlow.')&&person&&!central&&profile.email!=='lider.demo@vammo.com';
+    const bases=central?['Mooca','Osasco','SBC','São Mateus','Campinas']:profile.email==='lider.demo@vammo.com'?['Mooca']:mechanic?[person.base]:[];
     if(!bases.length)throw Object.assign(new Error('Esta conta de demonstração não tem acesso de liderança.'),{code:'FORBIDDEN'});
-    return {sub:profile.sub,email:profile.email,central,bases};
+    return {sub:profile.sub,email:profile.email,central,bases,role:mechanic?'mechanic':'leader'};
   }
   function phoneApp(){
     return PhonesDomain.create({bases:['Mooca','Osasco','SBC','São Mateus','Campinas'],now:()=>new Date().toISOString(),hash:value=>{let h=2166136261;for(const c of value)h=Math.imul(h^c.charCodeAt(0),16777619);return String(h>>>0)},directory:()=>state.people,
@@ -54,6 +56,15 @@
   function privateRequest(input){
     state=load();const user=actor(input),base=input.base||'';
     if(base&&!PhonesDomain.canSee(user,base))throw Object.assign(new Error('Equipe não autorizada nesta conta fictícia.'),{code:'FORBIDDEN'});
+    if(String(input._action).startsWith('ncFlow.')){
+      const ncs=state.ncs.map(n=>({...n,base:state.carts.find(c=>AgentDomain.cart(c.nome)===AgentDomain.cart(n.carrinho))?.base||AgentDomain.base(n.carrinho)}));
+      if(!state.ncFlow)state.ncFlow=NcStockDomain.create(state.estoque,ncs);state.ncFlow.ncs=ncs;
+      if(input._action==='ncFlow.execute'){
+        const transaction=NcStockDomain.execute(state.ncFlow,user,input.command,Date.now());state.ncFlow=transaction.state;state.estoque=transaction.state.inventory;state.ncs=transaction.state.ncs;save(state);
+        return {ok:true,result:transaction.result,replayed:transaction.replayed,...NcStockDomain.read(state.ncFlow,user)};
+      }
+      save(state);return {ok:true,...NcStockDomain.read(state.ncFlow,user)};
+    }
     const app=phoneApp();
     if(input._action==='phones.list'){
       const devices=app.list(user).filter(d=>!base||d.base===base);
@@ -97,6 +108,7 @@
   }
   function publicRequest(input){
     state=load();const action=input.action||input._action||'';
+    if(['reporNC','undoReporNC','estoqueAdjust','estoqueSet','resetNCs','limparNCs'].includes(action))throw Object.assign(new Error('Use a solicitação com aceite do colaborador ou a conferência de saldo. O atalho antigo foi bloqueado nesta demo.'),{code:'RECEIPT_REQUIRED'});
     if(action==='ping')return {ok:true};
     if(action==='sync')return {success:true,records:state.records};
     if(action==='registrosRange')return {ok:true,regs:state.records};
@@ -120,7 +132,6 @@
     if(action==='manualQrConsume'){state.grants=state.grants.filter(c=>c!==input.cart);save(state);return {ok:true,carts:state.grants}}
     if(action==='manualGrantAdd'){if(!state.grants.includes(input.cart))state.grants.push(input.cart);save(state);return {ok:true}}
     if(action==='manualGrantConsume'){state.grants=state.grants.filter(c=>c!==input.cart);save(state);return {ok:true}}
-    if(action==='reporNC'){const before=state.ncs.length;state.ncs=state.ncs.filter(n=>!(AgentDomain.cart(n.carrinho)===AgentDomain.cart(input.cart)&&n.ferramenta===input.tool));save(state);return {ok:true,success:true,updated:before-state.ncs.length}}
     if(action==='salvar'||action==='save'||action==='checkin'||action==='checkout'||input.id&&input.carrinho){addRecord(input);return {ok:true,success:true}}
     if(action==='cartsAdd'||action==='cartAdd'){if(!state.carts.some(c=>c.nome===input.nome))state.carts.push({nome:input.nome||input.cart,base:input.base});save(state);return {ok:true}}
     if(action==='colabAdd'){if(!state.people.some(p=>p.email===input.email))state.people.push({email:input.email,name:input.nome||'Colaborador de demonstração',base:input.base||'Mooca',active:true});save(state);return {ok:true}}
@@ -130,7 +141,7 @@
   }
   function handle(input){
     calls.push({action:input._action||input.action||'salvar',at:new Date().toISOString()});
-    try{return /^(phones|agent)\./.test(input._action||'')?privateRequest(input):publicRequest(input)}catch(error){return {ok:false,error:{code:error.code||'DEMO_ERROR',message:error.message}}}
+    try{return /^(phones|agent|ncFlow)\./.test(input._action||'')?privateRequest(input):publicRequest(input)}catch(error){return {ok:false,error:{code:error.code||'DEMO_ERROR',message:error.message}}}
   }
   const nativeFetch=window.fetch.bind(window);
   window.fetch=async function(resource,options={}){

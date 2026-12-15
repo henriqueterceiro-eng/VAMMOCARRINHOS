@@ -1,10 +1,12 @@
 /* Cache only assets owned by the mechanics app. Cross-origin requests pass through. */
-const CACHE = 'vammo-cart-sw-v2';
+const CACHE = 'vammo-cart-sw-v3';
 const ASSETS = [
   'vammo_cart_checkin.html', 'checkin.webmanifest',
   'assets/css/checkin.css', 'assets/css/interface.css',
+  'assets/css/nc-workflow.css', 'assets/css/camera-guide.css',
   'assets/js/domain.js', 'assets/js/interface.js', 'assets/js/checkin.js',
   'assets/js/qr-scanner.js', 'assets/vendor/jsQR.js', 'assets/vendor/qrcode.min.js',
+  'assets/js/nc-workflow.js', 'assets/js/camera-guide.js',
   'assets/img/cb45c2ffc504.png', 'assets/img/b7ca51a66c2a.png', 'assets/img/8b6cdbc01fec.png'
 ].map(path => new URL(path, self.registration.scope).href);
 self.addEventListener('install', event => {

@@ -37,7 +37,7 @@ try{fontCss=await read(fontDir+'/fonts.css')}catch{
 }
 await copyTree(fontDir);
 await write('demo-tools.js','window.DEMO_TOOLS = '+JSON.stringify(tools)+';');
-await write('demo-domain.js',(await read('backend/presence/PhonesDomain.gs'))+'\n'+(await read('backend/presence/AgentDomain.gs')));
+await write('demo-domain.js',(await read('backend/presence/PhonesDomain.gs'))+'\n'+(await read('backend/presence/AgentDomain.gs'))+'\n'+(await read('backend/carrinhos/NcStockDomain.gs')));
 for(const [from,to] of [['seed.js','demo-seed.js'],['runtime.js','demo-runtime.js'],['demo.css','demo.css'],['INICIAR-DEMO.ps1','INICIAR-DEMO.ps1'],['INICIAR-DEMO.cmd','INICIAR-DEMO.cmd'],['PARAR-DEMO.cmd','PARAR-DEMO.cmd']])await write(to,await fs.readFile('local/demo/'+from));
 await write('INICIAR-DEMO.ps1','\uFEFF'+await read('local/demo/INICIAR-DEMO.ps1'));
 const csp="default-src 'self' data: blob:; connect-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; frame-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'";
