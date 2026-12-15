@@ -1,0 +1,37 @@
+async (page) => {
+  const results=[],errors=[],external=[];const check=(name,ok)=>{if(!ok)throw new Error(name);results.push(name)};
+  page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(!r.url().startsWith('http://127.0.0.1:8837/')&&!r.url().startsWith('blob:')&&!r.url().startsWith('data:'))external.push(r.url())});
+  await page.context().setOffline(false);await page.setViewportSize({width:1568,height:1050});
+  await page.goto('http://127.0.0.1:8837/');await page.evaluate(async()=>{const reg=await navigator.serviceWorker.ready;await reg.update()});await page.waitForTimeout(1800);
+  await page.goto('http://127.0.0.1:8837/design-fleet.html');await page.waitForFunction(()=>document.querySelectorAll('.study-pin').length===40);await page.waitForTimeout(2000);
+  await page.screenshot({path:'output/playwright/estudo-A-oficina-40.png'});
+  check('panorama contains all forty accessible cart selections',await page.locator('.study-pin').count()===40);
+  check('panorama clearly states that positions are illustrative',await page.locator('.study-floor-note').textContent().then(t=>t.includes('ilustrativa')));
+  const layout=await page.locator('.study-pin').evaluateAll(nodes=>nodes.map(n=>{const r=n.getBoundingClientRect(),p=n.parentElement.getBoundingClientRect();return {id:n.textContent,inBounds:r.left>=p.left&&r.right<=p.right&&r.top>=p.top&&r.bottom<=p.bottom,x:r.x,y:r.y,w:r.width,h:r.height}}));
+  check('every initial cart label fits inside the overview',layout.every(r=>r.inBounds));
+  check('initial overview labels do not overlap',layout.every((r,i)=>layout.every((s,j)=>i===j||r.x+r.w<=s.x||s.x+s.w<=r.x||r.y+r.h<=s.y||s.y+s.h<=r.y)));
+  await page.locator('.study-pin[data-cart="9"]').click();check('selecting a 3D cart opens only that cart details',await page.locator('#study-detail h2').textContent()==='MC 09');
+  await page.locator('#study-compact').click();await page.locator('.study-cell[data-cart="3"]').click();await page.screenshot({path:'output/playwright/estudo-B-painel-40.png'});
+  check('compact study retains forty units and selected cart context',await page.locator('.study-cell').count()===40&&(await page.locator('#study-detail h2').textContent())==='MC 03');
+  await page.locator('#study-attention').check();check('attention filter isolates the five affected carts',await page.locator('.study-cell').count()===5);await page.locator('#study-attention').uncheck();
+  await page.locator('#study-count').selectOption('60');check('compact study supports sixty carts',await page.locator('.study-cell').count()===60);
+  await page.locator('#study-map').click();await page.waitForTimeout(100);check('panorama also renders sixty cart labels',await page.locator('.study-pin:visible').count()===60);await page.locator('#study-compact').click();
+  await page.locator('#study-search').fill('MC 60');check('search locates a specific cart among sixty',await page.locator('.study-cell').count()===1);await page.locator('#study-search').fill('');
+  await page.setViewportSize({width:390,height:844});await page.screenshot({path:'output/playwright/estudo-B-painel-mobile.png'});
+  check('study has no horizontal overflow on mobile',await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.setViewportSize({width:1568,height:1050});await page.goto('http://127.0.0.1:8837/vammo_cart_gestor.html');
+  const login=page.getByRole('button',{name:'Entrar na demonstração',exact:true});if(await login.isVisible())await login.click();await page.locator('.nav-item[data-panel="carrinhos"]').click();
+  await page.locator('.cart-tile[data-cart-name="MC 03"]').getByRole('button',{name:'Investigar',exact:true}).click();await page.locator('#agent-cart-report').waitFor({state:'visible'});await page.locator('#agent-report').waitFor({state:'visible'});
+  check('Investigate directly opens the clicked cart fault without selecting a tool',await page.locator('#agent-cart-report').textContent().then(t=>t.includes('MC 03')&&t.includes('Alicate de corte em falta')));
+  check('the automatic report includes the local before and after comparison',await page.locator('.agent-comparison img').count()===6);
+  await page.waitForTimeout(800);await page.screenshot({path:'output/playwright/investigacao-do-carrinho.png'});
+  await page.evaluate(()=>VammoAgent.investigateCart('MC 06'));await page.waitForFunction(()=>document.querySelector('#agent-cart-report').textContent.includes('Investigação do MC 06'));
+  check('another cart investigates its own tool rather than the previous cart tool',await page.locator('#agent-cart-report').textContent().then(t=>t.includes('Combinada 10mm')&&!t.includes('Alicate de corte')));
+  await page.evaluate(()=>VammoAgent.investigateCart('MC 02'));await page.waitForFunction(()=>document.querySelector('#agent-cart-report').textContent.includes('Investigação do MC 02'));
+  check('a healthy cart shows an explicit empty state without inventing a fault',await page.locator('#agent-cart-report').textContent().then(t=>t.includes('Nenhuma pendência'))&&!(await page.locator('#agent-report').isVisible()));
+  await page.evaluate(()=>{VammoAgent.investigateCart('MC 03');VammoAgent.investigateCart('MC 06')});await page.waitForFunction(()=>document.querySelector('#agent-cart-report').textContent.includes('Investigação do MC 06'));
+  check('rapid cart changes retain the most recently requested cart',await page.locator('#agent-cart-report').textContent().then(t=>!t.includes('Alicate de corte')));
+  await page.context().setOffline(true);await page.goto('http://127.0.0.1:8837/design-fleet.html');await page.locator('#study-compact').click();check('new design studies load with internet disabled',await page.locator('.study-cell').count()===40);await page.context().setOffline(false);
+  check('no external network requests',external.length===0);check('no JavaScript errors',errors.length===0);
+  return {passed:results.length,results,layout,external,errors};
+}

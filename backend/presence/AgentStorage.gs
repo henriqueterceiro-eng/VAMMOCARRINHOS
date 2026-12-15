@@ -96,7 +96,17 @@ function agentSource_() {
     record.sourceHash = phonesHash_(JSON.stringify(record)); records.push(record);
   });
   records.sort(function (a, b) { return Date.parse(a.ts) - Date.parse(b.ts) || a.id.localeCompare(b.id); });
-  return { records: records, lookbackDays: cfg.lookbackDays, malformed: malformed, timestampConflicts: timestampConflicts };
+  return { records: records, cartBases: cartBases, lookbackDays: cfg.lookbackDays, malformed: malformed, timestampConflicts: timestampConflicts };
+}
+function agentOpenCartNCs_(cart) {
+  var book = SpreadsheetApp.openById(P_().getProperty('CARRINHOS_SHEET_ID') || PHONES_CARRINHOS_SHEET);
+  var sheet = book.getSheetByName('Nao_Conformidades'), byTool = {};
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  sheet.getRange(2, 1, sheet.getLastRow() - 1, 9).getValues().forEach(function (row) {
+    if (row[7] || AgentDomain.cart(row[3]) !== cart || !row[1]) return;
+    byTool[String(row[1])] = { carrinho: cart, ferramenta: String(row[1]), motivo: String(row[2] || ''), recId: String(row[0] || ''), ts: row[6] instanceof Date ? row[6].toISOString() : String(row[6] || '') };
+  });
+  return Object.keys(byTool).map(function (tool) { return byTool[tool]; });
 }
 function agentFacts_(records, store, cfg) {
   var saved = store.all('Agente_Analises'), out = {};

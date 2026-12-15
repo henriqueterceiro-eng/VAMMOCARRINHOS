@@ -75,3 +75,10 @@
 #agent-review-error { color:#a43c3c; font-size:13px; }
 @media(max-width:1100px) { .agent-alert { flex-wrap:wrap; } .agent-alert-actions { flex-direction:row; width:100%; margin-left:54px; } .agent-toolbar { grid-template-columns:1fr 1fr; } .agent-comparison { grid-template-columns:1fr; } }
 @media(max-width:680px) { .agent-header,.cart-workspace-header { flex-direction:column; gap:18px; margin-bottom:24px; } .agent-header h1 { font-size:30px; } .agent-stats { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; } .agent-stat { padding:16px; } .agent-stat strong { font-size:30px; } .agent-toolbar { gap:12px; } .agent-toolbar label:last-child { grid-column:1/-1; } .agent-alert { padding:16px; gap:12px; } .agent-alert-symbol { display:none; } .agent-alert-actions { margin-left:0; flex-wrap:wrap; } .agent-alert-actions button { flex:1; } .agent-list-heading { align-items:flex-start; flex-direction:column; } .agent-list-heading h2 { font-size:21px; } .agent-investigation,.agent-report { padding:18px; } .agent-section-heading,.agent-report-heading { align-items:flex-start; flex-direction:column; } #agent-investigation-form { grid-template-columns:1fr; } .agent-limit-fields { grid-template-columns:1fr 1fr; } .agent-interval { padding:16px; } .agent-interval strong { font-size:19px; line-height:1.5; } .agent-timeline li { grid-template-columns:1fr; gap:8px; } .agent-photo-grid img,.agent-no-photo { height:105px; } }
+.agent-cart-report, #agent-report { scroll-margin-top: 110px; }
+.agent-cart-issues { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,280px),1fr)); gap: 12px; margin: 20px 0; }
+.agent-cart-issue { border-left: 3px solid #c58a16; background: #f6f8fa; padding: 16px; border-radius: 4px; }
+.agent-cart-issue h3 { margin: 0 0 8px; font-size: 16px; }
+.agent-cart-issue p { line-height: 1.55; }
+.agent-cart-issue button { min-height: 44px; }
+.agent-cart-warning { padding: 12px 16px; border-left: 3px solid #c58a16; background: #fff7df; color: #6c4708; }

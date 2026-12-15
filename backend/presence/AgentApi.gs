@@ -93,6 +93,18 @@ function agentDispatch_(request) {
     var source, sourceError = '';
     try { source = agentSource_(); } catch (error) { if (action !== 'agent.list') throw error; source = { records: [], malformed: 0, timestampConflicts: 0 }; sourceError = 'O histórico de carrinhos não pôde ser atualizado. Os alertas salvos continuam disponíveis.'; }
     var records = agentScopedRecords_(source, actor, selectedBase), store = agentStore_(), cfg = agentConfig_();
+    if (action === 'agent.cart' || action === 'agent.cart.queue') {
+      var target = AgentDomain.cart(request.cart), cartRecords = records.filter(function (r) { return r.carrinho === target; });
+      var targetBase = source.cartBases?.[target] || cartRecords[0]?.base || AgentDomain.base(target);
+      if (!targetBase || !PhonesDomain.canSee(actor, targetBase) || selectedBase && targetBase !== selectedBase) PhonesDomain.fail('NOT_FOUND', 'Este carrinho não está na equipe autorizada.');
+      if (action === 'agent.cart.queue') return { ok: true, queued: agentQueue_(cartRecords, true), config: agentPublicConfig_() };
+      var cartFacts = agentFacts_(cartRecords, store, cfg), ncs = [], ncWarning = '';
+      try { ncs = agentOpenCartNCs_(target); } catch (_) { ncWarning = 'Não foi possível consultar as pendências abertas. Esta investigação está incompleta.'; }
+      if (!cartRecords.length && !source.cartBases?.[target] && !ncs.length && !ncWarning) PhonesDomain.fail('NOT_FOUND', 'Não há cadastro, pendências ou histórico deste carrinho nas fontes consultadas.');
+      var cartAlerts = agentToolAlerts_({ records: cartRecords }, cartFacts);
+      var dossier = AgentDomain.investigateCart(cartRecords, cartFacts, target, ncs, cartAlerts);
+      return { ok: true, dossier: dossier, base: targetBase, ncWarning: ncWarning, lookbackDays: cfg.lookbackDays, config: agentPublicConfig_() };
+    }
     if (action === 'agent.investigate' || action === 'agent.queue') {
       var cart = AgentDomain.cart(request.cart), scoped = records.filter(function (record) { return record.carrinho === cart; });
       if (!scoped.length) PhonesDomain.fail('NOT_FOUND', 'Não há registros deste carrinho no período e na equipe autorizados.');

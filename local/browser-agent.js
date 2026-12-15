@@ -25,9 +25,7 @@ async (page) => {
   await page.screenshot({path:'output/playwright/carrinhos-novo-mobile.png'});
   await page.locator('.cart-tile').filter({has:page.getByRole('heading',{name:'MC 01',exact:true})}).getByRole('button',{name:'Investigar',exact:true}).click();
   await page.waitForFunction(()=>document.querySelector('#agent-cart').value==='MC 01');
-  check('cart investigation opens the central with the correct cart selected',await page.locator('#panel-agente').isVisible());
-  await page.locator('#agent-tool').selectOption('Alicate de corte');
-  await page.getByRole('button',{name:'Ver evidências',exact:true}).click();
+  check('cart investigation opens its own fault and evidence without asking for a tool',await page.locator('#panel-agente').isVisible()&&await page.locator('#agent-cart-report').textContent().then(t=>t.includes('MC 01')&&t.includes('Alicate de corte')));
   await page.locator('#agent-report').waitFor({state:'visible'});
   check('investigation shows both temporal boundaries',await page.locator('.agent-interval').textContent().then(t=>t.includes('11/12')&&t.includes('12/12')));
   check('investigation preserves uncertainty and does not assign personal responsibility',await page.locator('#agent-report').textContent().then(t=>t.includes('Visual inconclusivo')&&t.includes('não determina')||t.includes('Não determina')));

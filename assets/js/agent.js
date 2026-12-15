@@ -1,14 +1,14 @@
 (function () {
   const $ = id => document.getElementById(id);
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const state = { data: null, report: null, loading: null, generation: 0, busy: false, authRendered: false };
+  const state = { data: null, report: null, dossier: null, investigation: 0, pendingCart: null, loading: null, generation: 0, busy: false, authRendered: false };
   const api = (action, payload) => VammoPhones.request('agent.' + action, payload);
   const labels = { critical: 'Prioridade alta', warning: 'Conferir', info: 'Informação', open: 'Novo', in_review: 'Em conferência', checked: 'Conferido' };
   function date(value) { return value ? new Date(value).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'Sem evidência anterior'; }
   function message(text, type = 'info') { $('agent-message').textContent = text; $('agent-message').hidden = !text; $('agent-message').dataset.state = type; }
   function auth() {
     $('agent-auth').hidden = false; $('agent-content').hidden = true;
-    if (!state.authRendered) state.authRendered = VammoPhones.authorize($('agent-google-button'), () => { state.authRendered = false; refresh(); });
+    if (!state.authRendered) state.authRendered = VammoPhones.authorize($('agent-google-button'), () => { state.authRendered = false; refresh().then(() => { if (state.pendingCart) investigateCart(state.pendingCart); }); });
   }
   async function refresh() {
     if (!VammoPhones.credential()) { auth(); return; }
@@ -64,13 +64,14 @@
   async function investigate(cart, tool) {
     cart = cart || $('agent-cart').value; tool = tool || $('agent-tool').value;
     if (!cart || !tool || state.busy) { if (!cart || !tool) message('Selecione o carrinho e a ferramenta para investigar.', 'warning'); return; }
-    const generation = state.generation; state.busy = true; $('agent-investigate').disabled = true;
+    const generation = state.generation, investigation = ++state.investigation; state.busy = true; $('agent-investigate').disabled = true;
+    if (state.dossier?.dossier.cart !== cart) { state.dossier = null; $('agent-cart-report').hidden = true; }
     try {
       message('Consultando o histórico e as evidências já analisadas…');
-      const data = await api('investigate', { cart, tool }); if (generation !== state.generation) return;
+      const data = await api('investigate', { cart, tool }); if (generation !== state.generation || investigation !== state.investigation) return;
       state.report = data; renderReport(); message(''); $('agent-report').scrollIntoView({ behavior: 'smooth', block: 'start' });
-    } catch (error) { message(error.message, 'error'); }
-    finally { state.busy = false; $('agent-investigate').disabled = false; }
+    } catch (error) { if (generation === state.generation && investigation === state.investigation) message(error.message, 'error'); }
+    finally { if (generation === state.generation) { state.busy = false; $('agent-investigate').disabled = false; } }
   }
   function evidence(entry, heading) {
     return '<section class="agent-evidence"><h3>' + esc(heading) + '</h3>' + (!entry ? '<p>Não há foto anterior com presença identificável no período consultado.</p>' : '<strong>' + esc(date(entry.ts)) + ' · ' + (entry.tipo === 'checkin' ? 'Retirada' : 'Devolução') + '</strong><p>Registro por ' + esc(entry.mechanic || 'Não informado') + '</p><div class="agent-photo-grid">' + ['sup', 'inf', 'elv'].map(slot => '<figure>' + (entry.photos[slot] ? '<a href="' + esc(entry.photos[slot]) + '" target="_blank" rel="noopener noreferrer"><img src="' + esc(entry.photos[slot]) + '" loading="lazy" referrerpolicy="no-referrer" alt="Foto ' + ({ sup: 'superior', inf: 'inferior', elv: 'do elevador' }[slot]) + '"></a>' : '<div class="agent-no-photo">Sem foto</div>') + '<figcaption>' + ({ sup: 'Superior', inf: 'Inferior', elv: 'Elevador' }[slot]) + '</figcaption></figure>').join('') + '</div>') + '</section>';
@@ -106,7 +107,41 @@
     event.preventDefault(); if (state.busy) return; state.busy = true;
     try { const limits = {}; document.querySelectorAll('[data-limit]').forEach(input => { limits[input.dataset.limit] = Number(input.value); }); await api('settings', { limits, dailyLimit: Number($('agent-daily-limit').value), enabled: $('agent-enabled').checked, visionEnabled: $('agent-vision-enabled').checked }); await refresh(); message('Monitoramento e limites atualizados.', 'success'); } catch (error) { message(error.message, 'error'); } finally { state.busy = false; }
   }
-  function investigateCart(cart) { showPanel('agente'); refresh().then(() => { if (!state.data) return; $('agent-cart').value = cart; renderTools(); $('agent-investigation-form').scrollIntoView({ behavior: 'smooth' }); }); }
+  function renderCartReport() {
+    const { dossier, base, ncWarning, lookbackDays } = state.dossier;
+    $('agent-cart-report').hidden = false;
+    $('agent-cart-report').innerHTML = '<div class="agent-report-heading"><div><h2>Investigação do ' + esc(dossier.cart) + '</h2><p>' + esc(base) + ' · ' + dossier.issues.length + ' ponto(s) para conferir</p></div><button type="button" data-agent="cart-queue">Analisar fotos deste carrinho</button></div>' + (ncWarning ? '<p class="agent-cart-warning" role="status">' + esc(ncWarning) + '</p>' : '') + '<p>Consulta das pendências abertas, fotos e histórico deste carrinho nos últimos ' + lookbackDays + ' dias. ' + dossier.coverage.analyzed + ' de ' + dossier.coverage.records + ' registros com análise visual disponível.</p><div class="agent-cart-issues">' + dossier.issues.map((issue, i) => '<article class="agent-cart-issue"><h3>' + esc(issue.title) + '</h3><p>' + esc(issue.detail) + '</p><p class="agent-next-step">' + esc(issue.action) + '</p>' + (issue.tool ? '<button type="button" data-agent="cart-evidence" data-id="' + i + '">Ver evidências de ' + esc(issue.tool) + '</button>' : issue.evidence ? evidence(issue.evidence, 'Fotos do registro relacionado') : '<p>Não há fotos deste registro disponíveis no período consultado.</p>') + '</article>').join('') + '</div>' + (!dossier.issues.length ? '<p>' + (ncWarning ? 'A consulta incompleta não permite concluir se há pendências.' : 'Nenhuma pendência encontrada nas fontes consultadas. A ausência de alerta não confirma que todas as ferramentas estejam presentes.') + '</p>' : '') + (!dossier.coverage.records ? '<p>Sem histórico no período. As pendências cadastradas continuam visíveis; não há evidências para estimar uma data.</p>' : '');
+  }
+  function cartEvidence(index, scroll = true) {
+    const data = state.dossier, issue = data?.dossier.issues[Number(index)], report = data?.dossier.reports.find(r => r.tool === issue?.tool);
+    if (!report) return;
+    $('agent-cart').value = data.dossier.cart; renderTools(); $('agent-tool').value = report.tool;
+    state.report = { report, coverage: data.dossier.coverage }; renderReport();
+    if (issue.code === 'damaged') $('agent-report').insertAdjacentHTML('afterbegin', '<p class="agent-cart-warning">Esta pendência é uma avaria. Uma janela de ausência, se houver no histórico, não determina quando o dano ocorreu.</p>');
+    if (scroll) $('agent-report').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  async function investigateCart(cart) {
+    cart = String(cart || '').trim(); if (!cart) return;
+    const generation = state.generation, investigation = ++state.investigation;
+    state.pendingCart = cart; state.report = null; state.dossier = null; $('agent-report').hidden = true; $('agent-cart-report').hidden = true;
+    showPanel('agente'); await refresh();
+    if (!state.data || !VammoPhones.credential() || generation !== state.generation || investigation !== state.investigation) return;
+    state.pendingCart = null; message('Investigando as pendências do ' + cart + '…');
+    try {
+      const data = await api('cart', { cart, base: isSupervisor() ? _SUPERVISOR_BASE : '' });
+      if (generation !== state.generation || investigation !== state.investigation) return;
+      if (!data.dossier || !Array.isArray(data.dossier.issues)) throw new Error('A investigação por carrinho ainda precisa ser atualizada no servidor.');
+      state.dossier = data;
+      $('agent-base').value = data.base; render(); renderCatalog(); $('agent-cart').value = data.dossier.cart; renderTools();
+      renderCartReport(); const primary = data.dossier.issues.findIndex(issue => !!issue.tool); if (primary >= 0) cartEvidence(primary, false);
+      message(''); $('agent-cart-report').focus({ preventScroll: true }); $('agent-cart-report').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch (error) { if (generation === state.generation && investigation === state.investigation) message(error.message, 'error'); }
+  }
+  async function queueCart() {
+    const cart = state.dossier?.dossier.cart; if (!cart || state.busy) return; state.busy = true;
+    try { const result = await api('cart.queue', { cart }); message(result.queued + ' registro(s) deste carrinho adicionado(s) à fila. ' + (result.config.visionReady && result.config.enabled ? 'A análise respeita o limite diário configurado.' : 'A análise visual ainda precisa ser ativada pela gestão central.'), 'info'); }
+    catch (error) { message(error.message, 'error'); } finally { state.busy = false; }
+  }
   document.addEventListener('click', event => {
     const button = event.target.closest('[data-agent]'); if (!button || button.disabled) return;
     const action = button.dataset.agent, id = button.dataset.id;
@@ -114,8 +149,10 @@
     if (action === 'investigate') { const alert = state.data.alerts.find(item => item.id === id); if (alert) investigate(alert.entityId, alert.tool); }
     if (action === 'phones') { showPanel('frota'); VammoPhones.refresh().then(() => { $('phones-search').value = id; VammoPhones.render(); }); }
     if (action === 'queue') queue();
+    if (action === 'cart-evidence') cartEvidence(id);
+    if (action === 'cart-queue') queueCart();
     if (action === 'close' && !state.busy) $('agent-dialog').close();
   });
-  document.addEventListener('vammo:logout', () => { state.generation++; state.data = null; state.report = null; state.loading = null; state.authRendered = false; $('agent-content').hidden = true; $('agent-auth').hidden = false; $('agent-alerts').replaceChildren(); $('agent-report').replaceChildren(); $('agent-report').hidden = true; if ($('agent-dialog').open) $('agent-dialog').close(); });
-  window.VammoAgent = { refresh, render, scan, investigate, investigateCart, renderTools, changeBase() { state.report = null; $('agent-report').hidden = true; render(); renderCatalog(); }, saveSettings };
+  document.addEventListener('vammo:logout', () => { state.generation++; state.investigation++; state.data = null; state.report = null; state.dossier = null; state.pendingCart = null; state.busy = false; state.loading = null; state.authRendered = false; $('agent-content').hidden = true; $('agent-auth').hidden = false; $('agent-alerts').replaceChildren(); $('agent-report').replaceChildren(); $('agent-report').hidden = true; $('agent-cart-report').hidden = true; if ($('agent-dialog').open) $('agent-dialog').close(); });
+  window.VammoAgent = { refresh, render, scan, investigate, investigateCart, renderTools, changeBase() { state.investigation++; state.dossier = null; state.report = null; $('agent-report').hidden = true; $('agent-cart-report').hidden = true; render(); renderCatalog(); }, saveSettings };
 })();

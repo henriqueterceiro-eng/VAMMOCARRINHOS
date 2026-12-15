@@ -25,3 +25,11 @@ Todos os perfis e registros são fictícios. Há acesso de gestor, líder da Moo
 O login, o Headwind e as respostas da IA são simulados. A janela de investigação é calculada pelas mesmas regras de evidência, usando fatos visuais fictícios. Nenhuma inferência real foi feita nas fotos da oficina. A versão oficial ainda precisa da chave OpenAI no servidor, validação de qualidade nas fotos reais e autorização posterior de publicação.
 
 O pacote de demonstração não deve ser publicado como app oficial. A publicação deve usar os arquivos de produção, sem o simulador. A câmera física e a lanterna dos aparelhos que apresentaram problema continuam dependendo de teste no equipamento real. A demo oferece foto de exemplo e QR por imagem para revisar o fluxo no computador.
+
+## Complemento de 15/12/2026
+
+O pacote ganhou `design-fleet.html`, com dois estudos isolados para aprovação visual: panorama 3D de 40–60 unidades e matriz compacta com detalhe sob seleção. Nenhum deles substitui a tela final antes da escolha do usuário. As posições são ilustrativas, sem localização física real.
+
+O botão Investigar do gestor passou a abrir o dossiê do carrinho clicado: NCs abertas, ferramentas envolvidas, fotos e histórico específico. Na demo, MC 03 mostra Alicate de corte e MC 06 mostra Combinada 10mm. O fluxo permanece simulado e offline. No código preparado para produção, a consulta é autenticada e lê as pendências diretamente da planilha.
+
+Validação adicional: 14 verificações do dossiê/autorização e 19 cenários no navegador passaram, incluindo seleção entre carrinhos, ausência de problemas, troca rápida de seleção, 40 identificações sem sobreposição, escala de 60 unidades, filtros, celular e navegação sem internet. A regressão completa da demo também passou nos 19 cenários anteriores, com zero requisições externas e zero exceções de JavaScript. As 41 verificações de evidências, 13 de fila e verificação do pacote também passaram.

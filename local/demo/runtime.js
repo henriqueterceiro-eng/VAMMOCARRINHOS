@@ -60,6 +60,13 @@
     const scoped=state.records.filter(r=>PhonesDomain.canSee(user,AgentDomain.base(r.carrinho))&&(!base||AgentDomain.base(r.carrinho)===base));
     if(input._action==='agent.list')return {ok:true,actor:user,bases:user.bases,alerts:Object.values(state.alerts).filter(a=>PhonesDomain.canSee(user,a.base)&&(!base||a.base===base)),catalog:state.carts.filter(c=>PhonesDomain.canSee(user,c.base)&&(!base||c.base===base)).map(c=>({cart:c.nome,base:c.base,tools:DEMO_TOOLS.flatMap(category=>category.items)})),config:state.config,coverage:{records:scoped.length,analyzed:scoped.filter(r=>state.facts[r.id]).length,queued:state.queued||0,failed:0},sourceWarnings:0,serverTime:new Date().toISOString()};
     if(input._action==='agent.scan'){refreshAlerts();return {ok:true,phoneAlerts:Object.values(state.alerts).filter(a=>a.category==='phones'&&PhonesDomain.canSee(user,a.base)).length}};
+    if(input._action==='agent.cart'||input._action==='agent.cart.queue'){
+      const target=AgentDomain.cart(input.cart),cart=state.carts.find(c=>AgentDomain.cart(c.nome)===target&&PhonesDomain.canSee(user,c.base)&&(!base||c.base===base));
+      if(!cart)throw Object.assign(new Error('Carrinho fora da equipe autorizada.'),{code:'NOT_FOUND'});
+      const records=scoped.filter(r=>AgentDomain.cart(r.carrinho)===target);
+      if(input._action==='agent.cart.queue'){state.queued=records.filter(r=>!state.facts[r.id]).length;save(state);return {ok:true,queued:state.queued,config:state.config}}
+      return {ok:true,dossier:AgentDomain.investigateCart(records,state.facts,target,state.ncs,Object.values(state.alerts)),base:cart.base,ncWarning:'',lookbackDays:90,config:state.config};
+    }
     if(input._action==='agent.investigate'||input._action==='agent.queue'){
       const records=scoped.filter(r=>r.carrinho===AgentDomain.cart(input.cart));if(!records.length)throw Object.assign(new Error('Carrinho fora da equipe autorizada.'),{code:'FORBIDDEN'});
       if(input._action==='agent.queue'){state.queued=2;save(state);setTimeout(()=>{state=load();state.queued=0;save(state)},1800);return {ok:true,queued:2,config:state.config}}

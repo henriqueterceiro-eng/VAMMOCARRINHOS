@@ -3,7 +3,7 @@ const root=path.resolve('output/Vammo-Carrinhos-Demo-Offline');
 const files=JSON.parse(fs.readFileSync(path.join(root,'package-files.json'),'utf8'));
 assert.ok(files.length>50);
 for(const file of files){assert.ok(!file.includes('..'));assert.ok(fs.existsSync(path.join(root,file)),file);assert.ok(!/^(backend|\.git|local|node_modules)\//.test(file));if(file.endsWith('.js')&&!file.includes('/vendor/'))new vm.Script(fs.readFileSync(path.join(root,file),'utf8'),{filename:file});}
-for(const name of ['index.html','vammo_cart_gestor.html','vammo_cart_checkin.html','vammo_cart_encarregado.html']){
+for(const name of ['index.html','design-fleet.html','vammo_cart_gestor.html','vammo_cart_checkin.html','vammo_cart_encarregado.html']){
   const html=fs.readFileSync(path.join(root,name),'utf8');
   assert.ok(html.includes('demo-runtime.js'));assert.ok(html.includes("connect-src 'self'"));assert.ok(!/<script[^>]+src="https?:/.test(html));assert.ok(!/<link[^>]+href="https?:/.test(html));
 }

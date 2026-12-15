@@ -91,5 +91,24 @@ var AgentDomain = (function () {
     Object.keys(previous).forEach(function (id) { var old = previous[id]; if (old.category === category && scope(old.base) && !ids[id] && old.active) result[id] = Object.assign({}, old, { active: false, clearedAt: now, version: old.version + 1 }); });
     return result;
   }
-  return { defaults: DEFAULTS, settings: settings, cart: cart, base: base, phoneAlerts: phoneAlerts, observation: observation, investigate: investigate, mergeAlerts: mergeAlerts };
+  function investigateCart(records, facts, cartName, ncs, alerts) {
+    var target = cart(cartName), scoped = records.filter(function (r) { return cart(r.carrinho) === target; }).sort(function (a, b) { return Date.parse(a.ts) - Date.parse(b.ts) || a.id.localeCompare(b.id); });
+    var issues = [], reports = {}, ncTools = {};
+    (ncs || []).filter(function (nc) { return cart(nc.carrinho) === target; }).forEach(function (nc) {
+      var tool = String(nc.ferramenta || ''); if (!tool || ncTools[tool]) return; ncTools[tool] = true;
+      issues.push({ id: 'nc:' + tool, code: nc.motivo === 'faltando' ? 'missing' : 'damaged', severity: 'warning', tool: tool, recordId: nc.recId || '', ts: nc.ts || '', title: tool + (nc.motivo === 'faltando' ? ' em falta' : ' com avaria'), detail: 'Pendência aberta no cadastro de não conformidades.', action: nc.motivo === 'faltando' ? 'Compare a última presença com o primeiro sinal de ausência e confira fisicamente.' : 'Confira a avaria, a foto do registro e a necessidade de reparo ou reposição.' });
+    });
+    (alerts || []).filter(function (a) { return a.category === 'tools' && a.active !== false && cart(a.entityId) === target; }).forEach(function (a) {
+      if (a.code === 'tool_absence' && ncTools[a.tool]) return;
+      issues.push({ id: a.id, code: a.code, severity: a.severity, tool: a.tool || '', recordId: a.recordId || '', title: a.title, detail: a.detail, action: a.action });
+    });
+    scoped.filter(function (r) { return r.integrityIssue; }).forEach(function (r) { issues.push({ id: 'integrity:' + r.id, code: 'record_integrity', severity: 'warning', recordId: r.id, title: 'Dados do registro pedem conferência', detail: 'Há divergência nos dados de identificação ou horário deste registro. Ele não define uma data de perda.', action: 'Conferir o registro original e suas fotos.' }); });
+    issues.forEach(function (issue) {
+      if (issue.tool && !reports[issue.tool]) reports[issue.tool] = investigate(scoped, facts, target, issue.tool);
+      var r = scoped.find(function (r) { return r.id === issue.recordId; });
+      if (r) issue.evidence = { ts: r.ts, tipo: r.tipo, mechanic: r.mecanico || '', photos: r.fotos || {} };
+    });
+    return { cart: target, issues: issues, reports: Object.keys(reports).map(function (tool) { return reports[tool]; }), latest: scoped.length ? scoped[scoped.length - 1] : null, coverage: { records: scoped.length, analyzed: scoped.filter(function (r) { return !!facts[r.id] && !r.integrityIssue; }).length } };
+  }
+  return { defaults: DEFAULTS, settings: settings, cart: cart, base: base, phoneAlerts: phoneAlerts, observation: observation, investigate: investigate, investigateCart: investigateCart, mergeAlerts: mergeAlerts };
 })();

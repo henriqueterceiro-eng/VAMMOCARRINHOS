@@ -38,3 +38,9 @@ Limites iniciais: bateria baixa até 20%, crítica até 5%, carga considerada re
 Propriedades opcionais: `AGENT_DAILY_LIMIT`, `AGENT_LOOKBACK_DAYS` e `AGENT_ALERT_SETTINGS`. A chave nunca é devolvida pela API. Requisições à OpenAI usam `store:false`; o app mantém seu próprio histórico de análise.
 
 Referências usadas na implementação: [entrada de imagens](https://developers.openai.com/api/docs/guides/images-vision) e [saídas estruturadas](https://developers.openai.com/api/docs/guides/structured-outputs). A precisão depende da qualidade, enquadramento e identificação das ferramentas nas fotos; a revisão humana é parte do fluxo.
+
+## Investigação específica do carrinho
+
+O botão **Investigar** da operação consulta `agent.cart` com a identificação do carrinho. O servidor verifica a base autorizada, lê as NCs ainda abertas de `Nao_Conformidades` (exclui `Reposta_TS` preenchido), reúne os alertas de fotos e inconsistências do próprio histórico e devolve um dossiê. Cada ferramenta envolvida recebe sua própria linha do tempo; não é necessário escolher uma ferramenta para iniciar. Fotos de problemas de registro ficam ligadas ao respectivo registro. Uma avaria é apresentada separadamente da investigação de ausência.
+
+O resultado inclui a cobertura visual e avisa quando a consulta de pendências falha ou não há histórico no período. A abertura não chama a OpenAI nem altera as NCs. **Analisar fotos deste carrinho** usa `agent.cart.queue`, com fila idempotente, escopo do servidor e os limites de processamento já configurados. Não determina o momento exato da perda ou responsabilidade pessoal.
