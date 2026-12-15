@@ -1,6 +1,6 @@
 # Demonstração offline antes da substituição do app
 
-A proposta 2 foi escolhida: grade clara com o modelo 3D dentro de cada card. O protótipo anterior com uma visualização separada foi removido. O modelo segue a referência fornecida: estrutura azul, duas gavetas claras, prateleiras e rodízios.
+Após a revisão de 15/12, o usuário escolheu integrar os dois estudos: panorama 3D de toda a base e painel compacto. Eles usam a mesma seleção, filtros e detalhe lateral. O visual anterior com grandes modelos em cada card foi substituído. O modelo segue a referência fornecida: estrutura azul, duas gavetas claras, prateleiras e rodízios.
 
 ## Pacote para revisão
 

@@ -17,6 +17,13 @@
   const save=state=>nativeLocal.setItem(stateKey,JSON.stringify(state));
   if(!nativeLocal.getItem(stateKey))save(makeDemoData(root));
   let state=load();
+  if((state.version||1)<2){
+    const next=makeDemoData(root),extra=next.carts.filter(c=>c.base==='Mooca'&&!state.carts.some(saved=>saved.nome===c.nome));
+    const names=new Set(extra.map(c=>c.nome));state.carts.push(...extra);
+    next.records.filter(r=>names.has(r.carrinho)&&!state.records.some(saved=>saved.id===r.id)).forEach(r=>{state.records.push(r);state.facts[r.id]=next.facts[r.id]});
+    state.records.sort((a,b)=>Date.parse(b.ts)-Date.parse(a.ts));state.profiles.cartList=state.carts;state.version=2;save(state);
+    const cached=JSON.parse(localStorage.getItem('vammo_carts')||'[]');extra.forEach(c=>{if(!cached.some(saved=>saved.nome===c.nome))cached.push(c)});localStorage.setItem('vammo_carts',JSON.stringify(cached));
+  }
   if(!localStorage.getItem('vammo_demo_seeded')){
     const seed={vammo_carts:state.carts,vammo_registros:state.records,vammo_colab_emails:state.people.map(p=>p.email),vammo_supervisor_emails:{Mooca:['lider.demo@vammo.com']},vammo_supervisores:[{nome:'Líder de demonstração',email:'lider.demo@vammo.com',base:'Mooca'}],vammo_estoque:state.estoque,vammo_precos:state.precos,vammo_perfis_cache:state.profiles};
     Object.entries(seed).forEach(([key,value])=>localStorage.setItem(key,JSON.stringify(value)));
@@ -154,6 +161,7 @@
   document.addEventListener('DOMContentLoaded',()=>{
     document.body.classList.add('demo-mode');
     const banner=document.createElement('aside');banner.className='demo-banner';banner.innerHTML='<strong>Demonstração offline</strong><span>Dados fictícios · Login, Headwind e IA simulados</span><a href="index.html">Início / roteiros</a><button type="button" id="demo-reset">Reiniciar dados</button>';document.body.prepend(banner);
+    new ResizeObserver(()=>document.documentElement.style.setProperty('--demo-banner-height',banner.getBoundingClientRect().height+'px')).observe(banner);
     document.getElementById('demo-reset').onclick=async()=>{if(!confirm('Reiniciar somente os dados fictícios desta demonstração?'))return;localStorage.clear();sessionStorage.clear();if(indexedDB.databases){for(const db of await indexedDB.databases())if(db.name?.startsWith(prefix))deleteDatabase(db.name)}location.assign(new URL('index.html',root).href)};
     if('serviceWorker'in navigator)navigator.serviceWorker.register(new URL('sw.js',root)).then(()=>navigator.serviceWorker.ready).then(()=>document.body.dataset.demoOfflineReady='true').catch(()=>{});
   });

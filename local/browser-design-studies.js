@@ -21,7 +21,7 @@ async (page) => {
   check('study has no horizontal overflow on mobile',await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await page.setViewportSize({width:1568,height:1050});await page.goto('http://127.0.0.1:8837/vammo_cart_gestor.html');
   const login=page.getByRole('button',{name:'Entrar na demonstração',exact:true});if(await login.isVisible())await login.click();await page.locator('.nav-item[data-panel="carrinhos"]').click();
-  await page.locator('.cart-tile[data-cart-name="MC 03"]').getByRole('button',{name:'Investigar',exact:true}).click();await page.locator('#agent-cart-report').waitFor({state:'visible'});await page.locator('#agent-report').waitFor({state:'visible'});
+  await page.locator('#cart-view-compact').click();await page.locator('.cart-cell[data-cart="MC 03"]').click();await page.getByRole('button',{name:'Investigar MC 03',exact:true}).click();await page.locator('#agent-cart-report').waitFor({state:'visible'});await page.locator('#agent-report').waitFor({state:'visible'});
   check('Investigate directly opens the clicked cart fault without selecting a tool',await page.locator('#agent-cart-report').textContent().then(t=>t.includes('MC 03')&&t.includes('Alicate de corte em falta')));
   check('the automatic report includes the local before and after comparison',await page.locator('.agent-comparison img').count()===6);
   await page.waitForTimeout(800);await page.screenshot({path:'output/playwright/investigacao-do-carrinho.png'});

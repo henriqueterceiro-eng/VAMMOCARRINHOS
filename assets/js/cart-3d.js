@@ -1,130 +1,80 @@
-/* Every card gets a live 3D view. One lazy renderer shares the model across
- * visible cards, with independent rotation/drawers and a static fallback. */
+/* One lazy, event-driven WebGL scene for the active base. Positions are illustrative. */
 (function () {
-  const state = { engine:null, loading:null, visible:false, failed:false };
-  function update() { state.engine?.bind(); if (state.visible) ensure(); }
-  function visibility(visible) { state.visible=visible; state.engine?.active(visible&&!state.failed); if(visible)ensure(); }
-  async function ensure() {
-    if(state.engine||state.loading||state.failed||!document.querySelector('.cart-model-preview'))return state.loading;
-    state.loading=(async()=>{
-      try { const T=await import('../vendor/three/three.module.min.js'); state.engine=build(T);state.engine.bind();state.engine.active(state.visible); }
-      catch (_) { state.failed=true;document.querySelectorAll('.cart-model-preview').forEach(node=>delete node.dataset.live); }
-      finally {state.loading=null;}
-    })();return state.loading;
+  const $=id=>document.getElementById(id);
+  const state={data:{all:[],visible:[],mode:'compact'},active:false,engine:null,loading:null,failed:false};
+  function fallback(){state.failed=true;state.engine?.active(false);delete $('cart-panorama-stage').dataset.ready;$('cart-3d-notice').hidden=false;$('cart-panorama-status').hidden=true;if(window.VammoCarts?.view()==='map')VammoCarts.setView('compact',false)}
+  async function ensure(force=false){
+    if(state.engine)return true;if(state.loading)return state.loading;
+    if(state.failed){if(state.data.mode==='map')fallback();return false}
+    if(!force&&(!state.active||state.data.mode!=='map'||!state.data.visible.length))return false;
+    state.loading=(async()=>{try{const T=await import('../vendor/three/three.module.min.js');state.engine=build(T);state.engine.data(state.data);state.engine.active(state.active);$('cart-3d-notice').hidden=true;return true}catch(_){fallback();return false}finally{state.loading=null}})();return state.loading;
   }
-  function build(T) {
-    const canvas=document.createElement('canvas');canvas.id='cart-fleet-canvas';canvas.className='cart-fleet-canvas';canvas.setAttribute('aria-hidden','true');document.body.appendChild(canvas);
-    const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:true,powerPreference:'low-power'});
-    renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.25));renderer.setClearColor(0x000000,0);renderer.autoClear=false;renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.2;
-    const scene = new T.Scene(), cart = new T.Group(); scene.add(cart);
-    const camera = new T.OrthographicCamera(-2,2,1.7,-1.7,.1,40); camera.position.set(4.4,3.9,6.5); camera.lookAt(0,1.38,0);
-    scene.add(new T.HemisphereLight(0xe9f5ff,0x778c9a,3.0));
-    const key = new T.DirectionalLight(0xffffff,3.0); key.position.set(-3,7,5); scene.add(key);
-    const fill = new T.DirectionalLight(0xc5e6ff,1.5); fill.position.set(5,3,-3); scene.add(fill);
-    const materials = {
-      blue:new T.MeshStandardMaterial({color:0x2b5d85,metalness:.35,roughness:.38}),
-      tray:new T.MeshStandardMaterial({color:0x3b7096,metalness:.25,roughness:.48}),
-      white:new T.MeshStandardMaterial({color:0xe8e5dc,metalness:.12,roughness:.42}),
-      steel:new T.MeshStandardMaterial({color:0xbcc4c5,metalness:.55,roughness:.28}),
-      rubber:new T.MeshStandardMaterial({color:0x252d31,metalness:.02,roughness:.76}),
-      inside:new T.MeshStandardMaterial({color:0x173b51,metalness:.15,roughness:.65})
-    };
-    const boxGeometry = new T.BoxGeometry(1,1,1), cylinder = new T.CylinderGeometry(1,1,1,28), batches = new Map(), dummy = new T.Object3D();
-    function staticBox(material, x,y,z,w,h,d) { if (!batches.has(material)) batches.set(material,[]); batches.get(material).push([x,y,z,w,h,d]); }
-    function meshBox(parent,material,x,y,z,w,h,d) { const mesh = new T.Mesh(boxGeometry,materials[material]); mesh.position.set(x,y,z); mesh.scale.set(w,h,d); mesh.castShadow=true; mesh.receiveShadow=true; parent.add(mesh); return mesh; }
-    // Four uprights and three open trays match the supplied two-drawer cart.
-    for (const x of [-.78,.78]) for (const z of [-.5,.5]) staticBox('blue',x,1.47,z,.085,2.35,.085);
-    for (const y of [.40,1.16,2.58]) {
-      staticBox('tray',0,y,0,1.57,.035,1.03);
-      for (const z of [-.5,.5]) staticBox('blue',0,y+.06,z,1.64,.13,.035);
-      for (const x of [-.78,.78]) staticBox('blue',x,y+.06,0,.035,.13,1.03);
+  function update(data){if(data)state.data=data;state.engine?.data(state.data);if(state.active&&state.data.mode==='map')ensure()}
+  function visibility(active){state.active=active;state.engine?.active(active);if(active)ensure()}
+  async function retry(){state.engine?.dispose();state.engine=null;state.failed=false;state.loading=null;const canvas=$('cart-fleet-canvas');canvas.replaceWith(canvas.cloneNode(false));delete $('cart-panorama-stage').dataset.ready;return ensure(true)}
+  function build(T){
+    const stage=$('cart-panorama-stage'),canvas=$('cart-fleet-canvas');
+    const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'low-power'});
+    renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.5));renderer.setClearColor(0xe6edf1);renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;
+    const scene=new T.Scene(),camera=new T.OrthographicCamera(-20,20,16,-16,.1,150),group=new T.Group();scene.add(group);
+    scene.add(new T.HemisphereLight(0xffffff,0x7b8e9d,3));const sun=new T.DirectionalLight(0xffffff,2);sun.position.set(-10,25,15);scene.add(sun);
+    const box=new T.BoxGeometry(1,1,1),wheel=new T.CylinderGeometry(1,1,1,10),disc=new T.CircleGeometry(1,18),dummy=new T.Object3D();
+    const mats={blue:new T.MeshStandardMaterial({color:0x2c6089,roughness:.55,metalness:.2}),white:new T.MeshStandardMaterial({color:0xe5e7e7,roughness:.6}),rubber:new T.MeshStandardMaterial({color:0x354047,roughness:.8}),handle:new T.MeshStandardMaterial({color:0x263a49,roughness:.7}),returned:new T.MeshBasicMaterial({color:0x478e7c}),used:new T.MeshBasicMaterial({color:0x6d97b7}),attention:new T.MeshBasicMaterial({color:0xbf615b}),unknown:new T.MeshBasicMaterial({color:0x97a7b1}),lane:new T.MeshBasicMaterial({color:0xcbd7df}),shadow:new T.MeshBasicMaterial({color:0x607c8e,transparent:true,opacity:.14,depthWrite:false}),selected:new T.MeshBasicMaterial({color:0x2b729f})};
+    const selectedOutline=new T.Group();for(const [x,z,w,d]of [[0,-.82,2.1,.045],[0,.82,2.1,.045],[-1.03,0,.045,1.66],[1.03,0,.045,1.66]]){const part=new T.Mesh(box,mats.selected);part.position.set(x,.055,z);part.scale.set(w,.02,d);selectedOutline.add(part)}scene.add(selectedOutline);
+    let data=state.data,geometryKey='',base='',cols=8,rows=5,angle=.24,zoom=1,frame=0,frames=0,enabled=false,intersecting=true,disposed=false,drawCalls=0,triangles=0,rendered=0,bufferWidth=0,bufferHeight=0;
+    const positions=new Map(),raycaster=new T.Raycaster(),pointer=new T.Vector2();
+    function invalidate(){if(!frame&&enabled&&!disposed&&!document.hidden&&intersecting&&data.mode==='map')frame=requestAnimationFrame(render)}
+    function rebuild(){
+      while(group.children.length){const child=group.children[0];group.remove(child);child.dispose?.()}
+      positions.clear();const n=data.all.length;cols=stage.clientWidth<520?Math.max(1,Math.min(n,5)):n<=4?Math.max(n,1):n<=8?4:n<=24?6:n<=48?8:10;rows=Math.max(1,Math.ceil(n/cols));const shown=new Set(data.visible),parts={};
+      function add(key,name,x,y,z,w,h,d,geo=box,rx=0){if(!parts[key])parts[key]={geo,list:[]};parts[key].list.push({name,values:[x,y,z,w,h,d,rx]})}
+      data.all.forEach((cart,i)=>{
+        const x=(i%cols-(cols-1)/2)*3.4,z=(Math.floor(i/cols)-(rows-1)/2)*4.2;positions.set(cart.name,new T.Vector3(x,0,z));if(!shown.has(cart.name))return;
+        const name=cart.name;
+        // Two light drawers, blue trays, open lower frame and four casters.
+        for(const dx of [-.76,.76])for(const dz of [-.5,.5])add('blue',name,x+dx,1.52,z+dz,.08,2.35,.08);
+        for(const y of [.4,1.18,2.65]){add('blue',name,x,y,z,1.6,.06,1.1);for(const dz of [-.53,.53])add('blue',name,x,y+.07,z+dz,1.6,.14,.04)}
+        for(const dx of [-.75,.75])add('blue',name,x+dx,2.17,z,.04,.85,1.04);add('blue',name,x,2.17,z-.52,1.5,.85,.04);
+        for(const y of [1.96,2.38]){add('white',name,x,y,z+.54,1.45,.35,.04);add('white',name,x,y+.12,z+.6,1.39,.045,.1)}
+        add('handle',name,x+.91,2.56,z,.08,.08,1.1);
+        for(const dx of [-.65,.65])for(const dz of [-.43,.43])add('rubber',name,x+dx,.21,z+dz,.19,.1,.19,wheel,Math.PI/2);
+        add(cart.nc?'attention':cart.status==='logado'?'used':cart.status==='deslogado'?'returned':'unknown',name,x,.06,z+.87,1.76,.035,.2);
+        add('shadow','',x,.015,z,1.15,.72,1,disc,-Math.PI/2);
+      });
+      for(let row=0;row<=rows;row++)add('lane','',0,-.01,(row-rows/2)*4.2,cols*3.4+.8,.02,.03);
+      Object.entries(parts).forEach(([key,part])=>{const mesh=new T.InstancedMesh(part.geo,mats[key],part.list.length);mesh.userData.carts=part.list.map(p=>p.name);part.list.forEach(({values:[x,y,z,w,h,d,rx]},i)=>{dummy.position.set(x,y,z);dummy.rotation.set(rx,0,0);dummy.scale.set(w,h,d);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix)});mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();group.add(mesh)});
+      rendered=data.visible.length;
     }
-    // Sheet metal housing around the two drawers, with an open lower section.
-    staticBox('blue',0,2.15,-.49,1.53,.84,.04);
-    for (const x of [-.75,.75]) staticBox('blue',x,2.15,0,.035,.84,1.0);
-    staticBox('blue',0,1.73,0,1.54,.035,1.01);
-    staticBox('blue',0,2.14,.5,1.5,.035,.04);
-    staticBox('blue',0,2.55,.5,1.5,.035,.04);
-    // Side push handle, fasteners and hooks.
-    for (const z of [-.36,.36]) staticBox('steel',.84,2.48,z,.12,.07,.07);
-    const handle = new T.Mesh(cylinder,materials.rubber); handle.rotation.x=Math.PI/2; handle.position.set(.93,2.48,0); handle.scale.set(.045,.81,.045); cart.add(handle); handle.castShadow=true;
-    for (let i=0;i<3;i++) { const z=-.28+i*.25; staticBox('blue',.798,2.26,z,.025,.035,.10); staticBox('blue',.83,2.23,z+.04,.08,.035,.025); }
-    // Instanced stationary parts keep the single model inexpensive to draw.
-    batches.forEach((parts,material)=>{ const mesh=new T.InstancedMesh(boxGeometry,materials[material],parts.length); parts.forEach(([x,y,z,w,h,d],i)=>{dummy.position.set(x,y,z);dummy.rotation.set(0,0,0);dummy.scale.set(w,h,d);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix)}); mesh.castShadow=true;mesh.receiveShadow=true;cart.add(mesh); });
-    const drawers = [];
-    for (const y of [2.36,1.95]) {
-      const group = new T.Group(); group.position.set(0,y,0); cart.add(group);
-      meshBox(group,'inside',0,-.135,0,1.40,.025,.88);
-      meshBox(group,'white',0,0,.535,1.45,.345,.035);
-      meshBox(group,'white',0,.14,.566,1.40,.045,.075);
-      meshBox(group,'inside',0,-.01,-.43,1.40,.25,.025);
-      for(const x of [-.69,.69]) meshBox(group,'inside',x,-.01,.01,.025,.25,.90);
-      // Lip is a folded strip, like the full-width pull on the photographed cart.
-      const lip = meshBox(group,'white',0,.125,.59,1.37,.025,.075); lip.rotation.x=-.24;
-      drawers.push({group,target:0});
+    function fit(w,h){
+      camera.position.set(Math.sin(angle)*46,48,Math.cos(angle)*36);camera.lookAt(0,1.1,0);camera.updateMatrixWorld();
+      const extents={xMin:Infinity,xMax:-Infinity,yMin:Infinity,yMax:-Infinity};
+      for(const x of [-cols*3.4/2,cols*3.4/2])for(const z of [-rows*4.2/2,rows*4.2/2])for(const y of [0,3]){const p=new T.Vector3(x,y,z).applyMatrix4(camera.matrixWorldInverse);extents.xMin=Math.min(extents.xMin,p.x);extents.xMax=Math.max(extents.xMax,p.x);extents.yMin=Math.min(extents.yMin,p.y);extents.yMax=Math.max(extents.yMax,p.y)}
+      const aspect=w/h,height=Math.max(13,(extents.xMax-extents.xMin+3.5)/aspect,extents.yMax-extents.yMin+3.2),center=(extents.yMax+extents.yMin)/2;
+      camera.left=-height*aspect/2;camera.right=height*aspect/2;camera.top=center+height/2;camera.bottom=center-height/2;camera.zoom=zoom;camera.updateProjectionMatrix();
     }
-    // Four swivel casters: dark tire, metal hub and sheet-metal fork.
-    const wheels = new T.Group(); cart.add(wheels);
-    for (const x of [-.70,.70]) for (const z of [-.43,.43]) {
-      const caster=new T.Group();caster.position.set(x,.14,z);caster.rotation.y=(x*z>0?.34:-.25);wheels.add(caster);
-      const tire = new T.Mesh(cylinder,materials.rubber); tire.rotation.z=Math.PI/2;tire.scale.set(.125,.075,.125);caster.add(tire);tire.castShadow=true;
-      const hub = new T.Mesh(cylinder,materials.steel);hub.rotation.z=Math.PI/2;hub.scale.set(.067,.08,.067);caster.add(hub);
-      for(const side of [-1,1])meshBox(caster,'steel',side*.06,.11,0,.022,.20,.085);
-      meshBox(caster,'steel',0,.23,0,.17,.035,.17);
+    function render(){
+      frame=0;if(!enabled||disposed||document.hidden||!intersecting||data.mode!=='map')return;
+      const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;
+      const key=JSON.stringify([data.all,data.visible,data.base,w<520]);if(key!==geometryKey){geometryKey=key;rebuild()}
+      if(bufferWidth!==w||bufferHeight!==h){renderer.setSize(w,h,false);bufferWidth=w;bufferHeight=h}fit(w,h);
+      const position=positions.get(data.selected);selectedOutline.visible=!!position&&data.visible.includes(data.selected);if(position)selectedOutline.position.copy(position);
+      renderer.render(scene,camera);frames++;drawCalls=renderer.info.render.calls;triangles=renderer.info.render.triangles;
+      $('cart-panorama-labels').querySelectorAll('[data-cart]').forEach(node=>{const p=positions.get(node.dataset.cart)?.clone();if(!p){node.hidden=true;return}p.y=-.1;p.z+=1.15;p.project(camera);node.style.left=((p.x+1)*w/2)+'px';node.style.top=((-p.y+1)*h/2)+'px';node.hidden=Math.abs(p.x)>1||Math.abs(p.y)>1});
+      $('cart-panorama-status').hidden=true;stage.dataset.ready='true';
     }
-    const casterParts=new Map();
-    wheels.updateWorldMatrix(true,true);
-    wheels.traverse(object=>{if(!object.isMesh)return;const id=object.geometry.uuid+'|'+object.material.uuid;if(!casterParts.has(id))casterParts.set(id,{geometry:object.geometry,material:object.material,transforms:[]});casterParts.get(id).transforms.push(object.matrixWorld.clone())});
-    cart.remove(wheels);
-    casterParts.forEach(parts=>{const mesh=new T.InstancedMesh(parts.geometry,parts.material,parts.transforms.length);parts.transforms.forEach((matrix,index)=>mesh.setMatrixAt(index,matrix));cart.add(mesh)});
-    const badgeCanvas=document.createElement('canvas');badgeCanvas.width=512;badgeCanvas.height=200;
-    const texture=new T.CanvasTexture(badgeCanvas);texture.colorSpace=T.SRGBColorSpace;
-    const badge = new T.Mesh(new T.PlaneGeometry(.39,.15),new T.MeshBasicMaterial({map:texture}));badge.position.set(-.42,.015,.557);drawers[0].group.add(badge);
-    const shadowCanvas=document.createElement('canvas');shadowCanvas.width=256;shadowCanvas.height=256;
-    const shadowContext=shadowCanvas.getContext('2d'),gradient=shadowContext.createRadialGradient(128,128,25,128,128,125);gradient.addColorStop(0,'rgba(20,48,66,.35)');gradient.addColorStop(.5,'rgba(20,48,66,.14)');gradient.addColorStop(1,'rgba(20,48,66,0)');shadowContext.fillStyle=gradient;shadowContext.fillRect(0,0,256,256);
-    const shadowTexture=new T.CanvasTexture(shadowCanvas);
-    const floor = new T.Mesh(new T.PlaneGeometry(3.4,2.1),new T.MeshBasicMaterial({map:shadowTexture,transparent:true,depthWrite:false,opacity:.7}));floor.rotation.x=-Math.PI/2;floor.position.y=.007;scene.add(floor);
-
-    const memory=new Map();let nodes=[],frame=0,enabled=false,disposed=false,pointer=null,rendered=0,drawCalls=0,triangles=0;
-    const reduced=matchMedia('(prefers-reduced-motion: reduce)');
-    function view(name){if(!memory.has(name))memory.set(name,{name,yaw:-.15,targetYaw:-.15,pitch:0,drawers:[0,0],open:false,suppressUntil:0});return memory.get(name)}
-    function request(){if(!frame&&enabled&&!document.hidden&&!state.failed)frame=requestAnimationFrame(draw)}
-    function draw(){
-      frame=0;if(disposed||!enabled||document.hidden||state.failed)return;
-      const width=innerWidth,height=innerHeight;let moving=false;rendered=0;drawCalls=0;triangles=0;
-      renderer.setScissorTest(false);renderer.setViewport(0,0,width,height);renderer.clear(true,true,true);renderer.setScissorTest(true);
-      for(const node of nodes){
-        const rect=node.getBoundingClientRect();if(rect.width<1||rect.height<1||rect.bottom<=0||rect.top>=height||rect.right<=0||rect.left>=width)continue;
-        const item=view(node.dataset.cart),delta=item.targetYaw-item.yaw;
-        if(Math.abs(delta)>.001){item.yaw=reduced.matches?item.targetYaw:item.yaw+delta*.24;moving=true}
-        for(let i=0;i<2;i++){const target=item.open?(i ? .48 : .66):0,gap=target-item.drawers[i];if(Math.abs(gap)>.001){item.drawers[i]=reduced.matches?target:item.drawers[i]+gap*.24;moving=true}drawers[i].group.position.z=item.drawers[i]}
-        cart.rotation.set(item.pitch,item.yaw,0);
-        const half=1.73;camera.left=-half*rect.width/rect.height;camera.right=-camera.left;camera.top=half;camera.bottom=-half;camera.updateProjectionMatrix();
-        const left=Math.max(0,rect.left),right=Math.min(width,rect.right),top=Math.max(0,rect.top),bottom=Math.min(height,rect.bottom);
-        renderer.setViewport(rect.left,height-rect.bottom,rect.width,rect.height);renderer.setScissor(left,height-bottom,right-left,bottom-top);renderer.clearDepth();renderer.render(scene,camera);
-        drawCalls+=renderer.info.render.calls;triangles+=renderer.info.render.triangles;rendered++;if(node.dataset.live!=='true')node.dataset.live='true';
-      }
-      renderer.setScissorTest(false);if(moving)request();
-    }
-    function resize(){if(disposed)return;renderer.setSize(innerWidth,innerHeight,false);request()}
-    function bind(){nodes=Array.from(document.querySelectorAll('.cart-model-preview'));nodes.forEach(node=>node.setAttribute('aria-pressed',String(view(node.dataset.cart).open)));request()}
-    function active(value){enabled=value;canvas.hidden=!value;if(!value){if(frame)cancelAnimationFrame(frame);frame=0}else{resize();request()}}
-    function toggle(name){const item=view(name);if(Date.now()<item.suppressUntil)return;item.open=!item.open;const node=nodes.find(node=>node.dataset.cart===name);node?.setAttribute('aria-pressed',String(item.open));request()}
-    function rotate(name,amount){view(name).targetYaw+=amount;request()}
-    function reset(name){const item=view(name);item.targetYaw=-.15;item.pitch=0;item.open=false;nodes.find(node=>node.dataset.cart===name)?.setAttribute('aria-pressed','false');request()}
-    function modelTarget(event){return event.target.closest?.('.cart-model-preview')}
-    document.addEventListener('pointerdown',event=>{const node=modelTarget(event);if(!node)return;pointer={node,id:event.pointerId,x:event.clientX,startX:event.clientX};if(event.pointerType==='mouse')node.setPointerCapture(event.pointerId)});
-    document.addEventListener('pointermove',event=>{if(!pointer||pointer.id!==event.pointerId)return;const dx=event.clientX-pointer.x;if(Math.abs(event.clientX-pointer.startX)>5){view(pointer.node.dataset.cart).targetYaw+=dx*.014;view(pointer.node.dataset.cart).suppressUntil=Date.now()+300;pointer.x=event.clientX;request()}});
-    for(const type of ['pointerup','pointercancel','lostpointercapture'])document.addEventListener(type,()=>pointer=null);
-    document.addEventListener('keydown',event=>{const node=modelTarget(event);if(!node)return;if(['ArrowLeft','ArrowRight','Home'].includes(event.key)){event.preventDefault();if(event.key==='Home')reset(node.dataset.cart);else rotate(node.dataset.cart,event.key==='ArrowLeft'?-.35:.35)}});
-    const onScroll=()=>request();document.addEventListener('scroll',onScroll,true);window.addEventListener('resize',resize);
-    const observer=new ResizeObserver(request);observer.observe(document.getElementById('cart-base-sections'));
-    canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();state.failed=true;active(false);nodes.forEach(node=>delete node.dataset.live)});
-    document.addEventListener('visibilitychange',()=>{if(!document.hidden)request();else if(frame){cancelAnimationFrame(frame);frame=0}});
-    function dispose(){disposed=true;active(false);observer.disconnect();document.removeEventListener('scroll',onScroll,true);window.removeEventListener('resize',resize);const geometries=new Set(),mats=new Set();scene.traverse(object=>{if(object.geometry)geometries.add(object.geometry);if(object.material)mats.add(object.material)});geometries.forEach(geometry=>geometry.dispose());mats.forEach(material=>material.dispose());texture.dispose();shadowTexture.dispose();renderer.dispose();canvas.remove()}
-    window.addEventListener('pagehide',event=>{if(event.persisted)active(false);else dispose()});window.addEventListener('pageshow',()=>{if(!disposed)active(state.visible&&!state.failed)});
-    const ctx=badgeCanvas.getContext('2d');ctx.fillStyle='#e8e5dc';ctx.fillRect(0,0,512,200);ctx.fillStyle='#245375';ctx.font='700 76px sans-serif';ctx.fillText('vammo',15,120);texture.needsUpdate=true;
-    resize();return{bind,active,toggle,stats:()=>({views:nodes.length,rendered,drawCalls,triangles,frameScheduled:!!frame,enabled,items:[...memory.values()].map(item=>({name:item.name,yaw:item.yaw,drawers:item.drawers,open:item.open}))})};
+    function active(value){enabled=value&&!state.failed;if(!enabled&&frame){cancelAnimationFrame(frame);frame=0}if(enabled)invalidate()}
+    function setData(value){data=value;if(base!==data.base){base=data.base;angle=.24;zoom=1}if(data.mode!=='map'&&frame){cancelAnimationFrame(frame);frame=0}invalidate()}
+    function move(action){if(action==='left')angle=Math.max(-.45,angle-.12);if(action==='right')angle=Math.min(.45,angle+.12);if(action==='in')zoom=Math.min(1.7,zoom+.12);if(action==='out')zoom=Math.max(.7,zoom-.12);if(action==='reset'){zoom=1;angle=.24}invalidate()}
+    let down=null;function pointerDown(event){down={x:event.clientX,y:event.clientY}}
+    function pointerUp(event){if(!down||Math.hypot(event.clientX-down.x,event.clientY-down.y)>6){down=null;return}down=null;const rect=canvas.getBoundingClientRect();pointer.set((event.clientX-rect.left)/rect.width*2-1,-(event.clientY-rect.top)/rect.height*2+1);raycaster.setFromCamera(pointer,camera);const hit=raycaster.intersectObjects(group.children,false).find(hit=>hit.object.userData.carts?.[hit.instanceId]);if(hit)VammoCarts.select(hit.object.userData.carts[hit.instanceId])}
+    const resize=new ResizeObserver(invalidate);resize.observe(stage);const intersection=new IntersectionObserver(entries=>{intersecting=entries[0].isIntersecting;if(intersecting)invalidate()});intersection.observe(stage);
+    const onVisibility=()=>{if(document.hidden&&frame){cancelAnimationFrame(frame);frame=0}else invalidate()};
+    const lost=event=>{event.preventDefault();fallback()};
+    canvas.addEventListener('webglcontextlost',lost);canvas.addEventListener('pointerdown',pointerDown);canvas.addEventListener('pointerup',pointerUp);document.addEventListener('visibilitychange',onVisibility);
+    function dispose(){disposed=true;if(frame)cancelAnimationFrame(frame);frame=0;resize.disconnect();intersection.disconnect();canvas.removeEventListener('webglcontextlost',lost);canvas.removeEventListener('pointerdown',pointerDown);canvas.removeEventListener('pointerup',pointerUp);document.removeEventListener('visibilitychange',onVisibility);group.children.forEach(child=>child.dispose?.());[box,wheel,disc].forEach(g=>g.dispose());Object.values(mats).forEach(m=>m.dispose());renderer.dispose()}
+    return {data:setData,active,move,dispose,stats:()=>({views:data.all.length,rendered,drawCalls,triangles,frames,frameScheduled:!!frame,enabled:enabled&&data.mode==='map'&&!state.failed,base:data.base,selected:data.selected,positions:[...positions].map(([name,p])=>({name,x:p.x,z:p.z}))})};
   }
-  window.VammoCart3D={update,visibility,select:name=>state.engine?.toggle(name),stats:()=>state.engine?.stats()||{loading:!!state.loading,failed:state.failed}};
+  document.addEventListener('click',event=>{const button=event.target.closest('[data-cart-camera]');if(button)state.engine?.move(button.dataset.cartCamera)});
+  window.addEventListener('pagehide',event=>{if(event.persisted)state.engine?.active(false);else state.engine?.dispose()});window.addEventListener('pageshow',()=>state.engine?.active(state.active));
+  window.VammoCart3D={update,visibility,retry,stats:()=>state.engine?.stats()||{loading:!!state.loading,failed:state.failed,enabled:false,rendered:0}};
 })();

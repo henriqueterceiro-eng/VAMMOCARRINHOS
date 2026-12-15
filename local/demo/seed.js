@@ -7,10 +7,11 @@
     bases.slice(1).forEach((base,i)=>people.push({email:'pessoa.'+prefixes[i+1].toLowerCase()+'.demo@vammo.com',name:'Colaborador de teste '+base,base,active:true}));
     people.push({email:'gestor.demo@vammo.com',name:'Gestor de demonstração',base:'Mooca',active:true},{email:'lider.demo@vammo.com',name:'Líder de demonstração',base:'Mooca',active:true},{email:'joao.demo@vammo.com',name:'João (demonstração)',base:'Mooca',active:false});
     const carts=bases.flatMap((base,index)=>Array.from({length:index===0?8:index===1?4:3},(_,i)=>({nome:prefixes[index]+' '+String(i+1).padStart(2,'0'),base})));
+    carts.push(...Array.from({length:32},(_,i)=>({nome:'MC '+String(i+9).padStart(2,'0'),base:'Mooca'})));
     const tools=window.DEMO_TOOLS.flatMap(category=>category.items);
     const photos=kind=>Object.fromEntries(['sup','inf','elv'].map(slot=>[slot,new URL('demo-images/'+kind+'.svg',root).href]));
     const checklist=missing=>Object.fromEntries(tools.map(tool=>[tool,{status:tool===missing?'nao_ok':'ok',motivo:tool===missing?'faltando':null}]));
-    const records=carts.map((cart,index)=>({id:'DEMO-REG-'+index,ts:ago(.15+index*.1),tipo:index%3===1?'checkout':'checkin',carrinho:cart.nome,turno:'Manhã',mecanico:(index<8?people[index]:people[8+((index-8)%4)]).email,ferramentas:checklist(index===2?'Alicate de corte':index===5?'Combinada 10mm':null),fotos:photos(index===2?'after':'before'),assinatura:true,nc_count:index===2||index===5?1:0}));
+    const records=carts.map((cart,index)=>({id:'DEMO-REG-'+index,ts:ago(.15+index*.1),tipo:index>=21||index%3===1?'checkout':'checkin',carrinho:cart.nome,turno:'Manhã',mecanico:(cart.base==='Mooca'?people[index%8]:people[8+bases.indexOf(cart.base)-1]).email,ferramentas:checklist(index===2?'Alicate de corte':index===5?'Combinada 10mm':null),fotos:photos(index===2?'after':'before'),assinatura:true,nc_count:index===2||index===5?1:0}));
     const investigation=[
       {id:'DEMO-ANTES',ts:ago(54),tipo:'checkin',carrinho:'MC 03',mecanico:people[2].email,ferramentas:checklist(null),fotos:photos('before'),nc_count:0},
       {id:'DEMO-LACUNA',ts:ago(48),tipo:'checkout',carrinho:'MC 03',mecanico:people[2].email,ferramentas:checklist(null),fotos:photos('uncertain'),nc_count:0},
@@ -24,6 +25,6 @@
     devices[6].description='joao.demo@vammo.com\nAparelho fictício para teste de devolução';
     devices[8].description='cadastro.incorreto.demo@vammo.com\nExemplo de cadastro inconsistente';
     const estoque=Object.fromEntries([...bases,'Estoque Mooca'].map(base=>[base,Object.fromEntries(tools.map((tool,i)=>[tool,i%7===0?2:8+i%4]))]));
-    return {version:1,createdAt:ago(0),people,carts,records,facts,ncs,devices,links:{},operations:{},alerts:{},reviews:[],logs:[],grants:[],estoque,precos:Object.fromEntries(tools.map((tool,i)=>[tool,25+i*3])),profiles:{perfis:{'Diagnóstico':tools.slice(0,6),'Qualidade':tools.slice(0,4)},carrinhos:{'SC 01':'Diagnóstico'},cartList:carts},config:{enabled:true,visionEnabled:true,visionReady:true,keyReady:true,dailyLimit:40,lookbackDays:90,limits:AgentDomain.settings({}),lastRun:{at:ago(0),phones:'ok',vision:'ok'}}};
+    return {version:2,createdAt:ago(0),people,carts,records,facts,ncs,devices,links:{},operations:{},alerts:{},reviews:[],logs:[],grants:[],estoque,precos:Object.fromEntries(tools.map((tool,i)=>[tool,25+i*3])),profiles:{perfis:{'Diagnóstico':tools.slice(0,6),'Qualidade':tools.slice(0,4)},carrinhos:{'SC 01':'Diagnóstico'},cartList:carts},config:{enabled:true,visionEnabled:true,visionReady:true,keyReady:true,dailyLimit:40,lookbackDays:90,limits:AgentDomain.settings({}),lastRun:{at:ago(0),phones:'ok',vision:'ok'}}};
   };
 })();

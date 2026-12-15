@@ -4,7 +4,7 @@ async (page) => {
   page.on('pageerror',error=>errors.push(error.message));
   page.on('request',request=>{if(!request.url().startsWith(base)&&!request.url().startsWith('blob:')&&!request.url().startsWith('data:'))external.push(request.url())});
   const check=(name,value)=>{if(!value)throw new Error(name);results.push(name)};
-  await page.context().setOffline(false);
+  await page.context().setOffline(false);await page.setViewportSize({width:1568,height:1050});
   await page.goto(base+'demo-info.json');await page.evaluate(()=>localStorage.setItem('official-app-sentinel','preserve-this'));
   await page.goto(base);await page.waitForFunction(()=>document.body.dataset.demoOfflineReady==='true');
   await page.evaluate(async()=>{const reg=await navigator.serviceWorker.ready;await reg.update()});await page.waitForTimeout(1500);await page.reload();await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
@@ -15,7 +15,7 @@ async (page) => {
   await page.goto(base+'vammo_cart_gestor.html');
   await page.getByRole('button',{name:'Entrar na demonstração',exact:true}).click();await page.locator('.nav-item[data-panel="carrinhos"]').click();
   await page.waitForFunction(()=>VammoCart3D.stats().rendered>0);await page.waitForTimeout(1500);
-  check('the manager login and 3D cards work with internet disabled',await page.locator('.cart-tile').count()===8&&(await page.evaluate(()=>getStoredAuth().email))==='gestor.demo@vammo.com');
+  check('the manager login and forty-cart panorama work with internet disabled',await page.locator('.cart-cell').count()===40&&(await page.evaluate(()=>getStoredAuth().email))==='gestor.demo@vammo.com');
   await page.setViewportSize({width:1568,height:1050});await page.evaluate(()=>{scrollTo(0,0);document.querySelectorAll('*').forEach(el=>{if(el.scrollTop)el.scrollTop=0})});await page.waitForTimeout(200);await page.screenshot({path:'output/playwright/demo-offline-gestor.png'});
   await page.locator('.nav-item[data-panel="frota"]').click();await page.waitForFunction(()=>document.querySelectorAll('.phone-card').length===9);
   const joao=page.locator('.phone-card').filter({has:page.getByRole('heading',{name:'Celular 107',exact:true})});

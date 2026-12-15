@@ -10,8 +10,8 @@ Apps de gestão, conferência do mecânico e acompanhamento do encarregado. HTML
 - `assets/js/qr-scanner.js`: câmera, leitura ao vivo, leitura por foto e liberação dos recursos.
 - `assets/js/interface.js`: navegação, etapas, estados de sincronização e componentes comuns.
 - `assets/js/phones.js`: gestão de celulares, última posição, troca de responsável, devolução e histórico.
-- `assets/js/carts-ui.js` e `assets/css/carts.css`: grade escolhida na proposta 2, com informações operacionais e o modelo do carrinho dentro de cada card.
-- `assets/js/cart-3d.js`: um renderizador WebGL compartilhado entre os cards visíveis, com giro/gavetas independentes e imagem de reserva.
+- `assets/js/carts-ui.js` e `assets/css/carts.css`: panorama e painel compacto da base, com seleção, filtros e detalhe do carrinho compartilhados. A preferência é lembrada por computador/celular.
+- `assets/js/cart-3d.js`: uma cena WebGL com carrinhos instanciados, carregamento sob demanda, enquadramento e seleção por rótulo ou pelo modelo. Posições ilustrativas; falha de GPU mantém o painel compacto disponível.
 - `assets/js/agent.js`: central de alertas e investigação de ferramentas por histórico e evidências.
 - `backend/presence`: conector Apps Script do Headwind e API autenticada de celulares; ver o README dessa pasta.
 - `assets/css/interface.css`: identidade visual comum e responsividade. Os arquivos por app preservam os componentes específicos.
@@ -56,7 +56,7 @@ Os testes usam registros fictícios. Nunca executar a suíte funcional contra o 
 
 Para celulares, executar `browser-setup.js`, depois `browser-phones-setup.js`, `browser-phones.js` e `browser-phones-scope.js`, nessa ordem. As chamadas de leitura e escrita ao Headwind ficam simuladas. Os testes exercitam transferência, histórico, equipe do supervisor, confirmação física e recuperação após timeout.
 
-Para o agente e os cards 3D, instalar também `browser-agent-setup.js` antes do login. Executar `browser-agent.js` e `browser-fleet-3d.js`. O segundo cenário verifica os modelos por card, teclado, filtros, QR, celular e perda do contexto gráfico. Não há uma vitrine 3D separada da grade. A renderização para quando não há mudança e não desenha os cards fora da tela.
+Para o agente, instalar também `browser-agent-setup.js` antes do login e executar `browser-agent.js`. Para a tela integrada de carrinhos, gerar a demo com `node local/build-demo.mjs`, iniciar o servidor local em 8837 e executar `browser-fleet-3d.js` nessa demonstração, sem mocks de rede. São 32 cenários: modos compacto/3D, 40–60 unidades, seleção e filtros compartilhados, bases, investigação específica, QR, persistência da preferência, celular e perda/recuperação de contexto. A cena não mantém animação quando está parada. `browser-demo.js` cobre a regressão dos demais fluxos offline; `browser-demo-migration.js` verifica a preservação do histórico fictício na atualização de 8 para 40 carrinhos na Mooca.
 
 O modelo foi construído a partir da foto fornecida: estrutura azul, duas gavetas claras, prateleiras e rodízios. Ele é ilustrativo; a análise das ferramentas usa as fotos reais publicadas. O bundle Three.js foi preparado com esbuild 0.28.2; a fonte temporária fica ignorada em `local/three-build/`.
 
