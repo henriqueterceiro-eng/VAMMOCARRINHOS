@@ -31,3 +31,9 @@ No carrinho mãe, entradas e divergências passam pela contagem justificada e ap
 A central de alertas e o comparativo visual dependem de ativação nas configurações do agente. A análise de fotos exige `OPENAI_API_KEY` no servidor e revisão de qualidade com fotos reais. Nenhuma chave foi colocada no navegador e não foram feitas chamadas pagas de validação. A guia da câmera orienta enquadramento; o padrão físico e as silhuetas de ferramentas ainda precisam ser definidos e aprovados.
 
 Os comandos de publicação dos serviços são `node local/deploy-presence.mjs --release` e `node local/deploy-carrinhos.mjs --release`. Sem `--release`, fazem ensaio. As cópias anteriores e os relatórios de versão ficam em diretórios ignorados `local/presence-remote/release-backup/` e `local/carrinhos-remote/release-backup/`. O endereço fixo de cada web app é mantido. Em falha de verificação, o script restaura a implantação anterior.
+
+## Publicação confirmada
+
+Apps Script de carrinhos atualizado da versão 49 para 50, com saúde, autenticação e bloqueio dos atalhos antigos confirmados. Conector de celulares/alertas atualizado de 23 para 24, com exigência de autenticação confirmada. Nenhuma movimentação real de estoque ou celular foi utilizada como teste.
+
+O conteúdo funcional do commit `231e9eb` foi publicado no GitHub Pages e os 53 arquivos públicos corresponderam exatamente aos blobs do Git. Os endereços do simulador e das ferramentas de servidor retornaram 404 no site. `local/verify-release.mjs` repete essa verificação de leitura e grava o relatório somente em `output/release-verification.json`.
