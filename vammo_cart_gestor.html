@@ -516,32 +516,10 @@
           <div id="cfg-supervisores"></div>
         </div>
 
-        <!-- PASSO 3: Código GAS -->
         <div class="config-card">
-          <h3>③ Código Google Apps Script</h3>
-          <p class="config-desc">
-            1. Acesse <strong>script.google.com</strong> → Novo projeto<br>
-            2. Cole o código abaixo<br>
-            3. Clique em <strong>Implantar → Web App</strong> → Acesso: <em>Qualquer pessoa</em><br>
-            4. Copie a URL e cole no campo acima
-          </p>
-          <div class="code-block" id="gas-code"></div>
-          <button class="btn-sm btn-outline" style="margin-top:12px;" onclick="copyGAS()">📋 Copiar código</button>
-        </div>
-
-        <div class="config-card">
-          <h3>🗑 Resetar dados de teste</h3>
-          <p class="config-desc">Apaga só NCs e baixas. <strong>Preserva</strong> os check-ins/checkouts em andamento dos mecânicos.</p>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button class="btn-sm btn-rd" onclick="resetNCsOnly()">🧹 Limpar só NCs (preserva check-ins)</button>
-          </div>
-          <details style="margin-top:14px;">
-            <summary style="cursor:pointer;font-size:12px;color:var(--gr);">⚠ Opções perigosas (limpa TUDO)</summary>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
-              <button class="btn-sm btn-rd" onclick="resetTestData()" style="background:rgba(239,68,68,.3);">💣 Apagar TUDO (local + servidor)</button>
-              <button class="btn-sm btn-outline" onclick="clearRegistros()">Limpar só local</button>
-            </div>
-          </details>
+          <h3>Histórico da operação</h3>
+          <p class="config-desc">Checklists, entregas e conferências ficam registrados. As ocorrências são encerradas pelo aceite da reposição, preservando quem entregou e quem recebeu.</p>
+          <button class="btn-sm btn-outline" onclick="showPanel('nc')">Ver reposições e recebimentos</button>
         </div>
       </div>
 

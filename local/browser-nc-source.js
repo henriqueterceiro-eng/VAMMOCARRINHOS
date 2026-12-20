@@ -21,5 +21,7 @@ async(page)=>{
   check('receipt credentials are never sent to a server replaced in local settings',untrustedRequests===0&&await page.locator('#ncf-dialog .ncf-status').textContent().then(t=>t.includes('integração oficial')));
   await login('vammo_cart_gestor.html');const phoneGuard=await page.evaluate(async()=>{const saved=localStorage.getItem('vammo_config');localStorage.setItem('vammo_config',JSON.stringify({...getConfig(),presenceUrl:'https://untrusted.invalid/phones'}));try{await VammoPhones.request('phones.list');return false}catch(e){return e.code==='UNTRUSTED_SERVER'}finally{if(saved===null)localStorage.removeItem('vammo_config');else localStorage.setItem('vammo_config',saved)}});
   check('phone credentials are never sent to a replaced server',phoneGuard&&untrustedRequests===0);
+  const preserved=await page.evaluate(()=>{const before=localStorage.getItem('vammo_registros'),original=window.confirm;window.confirm=()=>{throw new Error('O app não deve oferecer limpeza destrutiva neste fluxo.')};try{resetNCsOnly();resetTestData();return localStorage.getItem('vammo_registros')===before&&!document.querySelector('#panel-config [onclick="resetTestData()"],#panel-config [onclick="resetNCsOnly()"]')}finally{window.confirm=original}});
+  check('legacy reset entry points preserve history and redirect to receipts',preserved);
   check('the official frontend has no JavaScript errors',errors.length===0);return {passed:results.length,results,errors,productionWrites:0};
 }

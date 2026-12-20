@@ -101,6 +101,7 @@
       const oldShow=window.showPanel;window.showPanel=function(id){const result=oldShow(id);if(id==='nc'||id==='estoque')refresh();return result};
       window.abrirHistoricoNCs=function(cart='',person=''){state.history=true;state.historyCart=cart;state.historyPerson=person;if(cart)state.base=getCartBase(cart);showPanel('nc');refresh().then(render)};
       ['reporFerramenta','confirmRepor','executaRepor'].forEach(name=>{window[name]=()=>{showPanel('nc');message('A reposição agora exige solicitação e aceite do colaborador.')}});
+      ['resetNCsOnly','resetTestData'].forEach(name=>{window[name]=()=>{showPanel('nc');message('O histórico é preservado. Resolva a ocorrência pelo recebimento da reposição.')}});
     }
     document.addEventListener('click',async event=>{const b=event.target.closest('[data-ncf]');if(!b||b.disabled)return;const kind=b.dataset.ncf,id=b.dataset.id;if(kind==='open'){open();return}if(kind==='close'){document.getElementById('ncf-dialog').close();return}if(kind==='close-action'){if(!state.busy)document.getElementById('ncf-action').close();return}if(kind==='refresh'){refresh();return}if(kind==='history'){state.history=!state.history;state.historyCart='';state.historyPerson='';render();return}if(kind==='reserve'){const o=state.data.orders.find(o=>o.id===id);if(o)await execute('reserve',{orderId:id,expectedVersion:o.version});return}if(state.data)form(kind,id,b.dataset.base)});
     document.addEventListener('change',event=>{if(event.target.matches('.ncf-base')){state.base=event.target.value;render()}});
