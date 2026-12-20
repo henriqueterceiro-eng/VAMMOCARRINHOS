@@ -1,5 +1,4 @@
-/* Pure transaction rules. The offline demo uses these rules; production activation
- * requires an authenticated, atomic adapter and retirement of the legacy writers. */
+/* Shared transaction rules for the authenticated API and the isolated demo. */
 var NcStockDomain=(function(){
   function fail(code,message){var e=new Error(message);e.code=code;throw e;}
   function canSee(actor,base){return !!actor&&(actor.central||actor.bases?.indexOf(base)>=0);}
@@ -13,7 +12,7 @@ var NcStockDomain=(function(){
   function changeStock(state,base,tool,delta){var n=stock(state,base,tool)+delta;if(n<held(state,base,tool))fail('INSUFFICIENT_STOCK','O saldo não pode ficar negativo nem consumir ferramentas já separadas.');state.inventory[base][tool]=n;state.stockVersions[base+'|'+tool]=version(state,base,tool)+1;return n;}
   function create(inventory,ncs){return {version:1,inventory:JSON.parse(JSON.stringify(inventory)),ncs:JSON.parse(JSON.stringify(ncs)),orders:{},adjustments:{},stockVersions:{},quarantine:{},events:[],operations:{}};}
   function read(state,actor){
-    var ncs=state.ncs.filter(function(n){return canSee(actor,n.base);}),orders=Object.keys(state.orders).map(function(id){return state.orders[id];}).filter(function(o){return canSee(actor,o.base)&&(actor.role!=='mechanic'||actor.email===o.requesterEmail);});
+    var ncs=state.ncs.filter(function(n){return canSee(actor,n.base)&&(!Array.isArray(actor.carts)||actor.carts.indexOf(n.carrinho)>=0);}),orders=Object.keys(state.orders).map(function(id){return state.orders[id];}).filter(function(o){return canSee(actor,o.base)&&(actor.role!=='mechanic'||actor.email===o.requesterEmail);});
     var inventory={};Object.keys(state.inventory).forEach(function(base){if(canSee(actor,base))inventory[base]=Object.keys(state.inventory[base]).map(function(tool){var physical=state.inventory[base][tool],reserved=held(state,base,tool);return {tool:tool,physical:physical,reserved:reserved,available:physical-reserved,pending:orders.filter(function(o){return o.base===base&&o.tool===tool&&['delivered','disputed'].indexOf(o.status)>=0;}).reduce(function(n,o){return n+o.qty;},0),quarantine:state.quarantine[base+'|'+tool]||0};});});
     return {actor:actor,ncs:ncs,orders:orders,inventory:inventory,adjustments:actor.role==='mechanic'?[]:Object.keys(state.adjustments).map(function(id){return state.adjustments[id];}).filter(function(a){return canSee(actor,a.base);}),events:state.events.filter(function(e){return canSee(actor,e.base)&&(actor.role!=='mechanic'||e.recipientEmail===actor.email);}).slice(-150).reverse()};
   }
@@ -26,7 +25,7 @@ var NcStockDomain=(function(){
     function ncFor(o){var nc=state.ncs.find(function(n){return snapshot(n)===o.ncKey;});if(!nc)fail('NC_CHANGED','A ocorrência mudou ou foi encerrada. A entrega precisa de conferência; nenhuma NC nova será fechada.');return nc;}
     if(kind==='request'){
       if(actor.role!=='mechanic')fail('FORBIDDEN','A solicitação deve ser aberta pelo colaborador que receberá a ferramenta.');
-      var nc=state.ncs.find(function(n){return snapshot(n)===cmd.ncKey;});if(!nc||!canSee(actor,nc.base))fail('NOT_FOUND','Esta NC não está aberta na sua base.');
+      var nc=state.ncs.find(function(n){return snapshot(n)===cmd.ncKey;});if(!nc||!canSee(actor,nc.base)||Array.isArray(actor.carts)&&actor.carts.indexOf(nc.carrinho)<0)fail('NOT_FOUND','Esta NC não está aberta para um carrinho sob sua responsabilidade.');
       if(cmd.qty!==1)fail('INVALID_QUANTITY','Cada ocorrência solicita uma unidade da ferramenta indicada.');
       var existing=Object.keys(state.orders).map(function(k){return state.orders[k];}).find(function(o){return o.ncKey===cmd.ncKey&&['requested','reserved','delivered','disputed'].indexOf(o.status)>=0;});
       if(existing){if(existing.requesterEmail!==actor.email)fail('REQUEST_EXISTS','Já existe reposição em andamento para esta ocorrência.');result=existing;}

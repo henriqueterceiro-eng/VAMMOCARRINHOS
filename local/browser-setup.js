@@ -14,7 +14,7 @@ async (page) => {
     calls.push({ action, method: route.request().method() });
     if (route.request().method() === 'POST') {
       const body = JSON.parse(route.request().postData());
-      if (/^(phones|agent)\./.test(body._action || '')) return route.fulfill({ status:200,contentType:'application/json',body:JSON.stringify({ok:false,error:{code:'NOT_CONFIGURED',message:'Instale a fixture privada deste cenário.'}}) });
+      if (/^(phones|agent|ncFlow)\./.test(body._action || '')) return route.fulfill({ status:200,contentType:'application/json',body:JSON.stringify({ok:false,error:{code:'NOT_CONFIGURED',message:'Instale a fixture privada deste cenário.'}}) });
       records.push({ ...body, fotos: { sup: 'https://example.invalid/sup.jpg', inf: 'https://example.invalid/inf.jpg', elv: 'https://example.invalid/elv.jpg' } });
       return route.fulfill({ status: 200, contentType: 'text/plain', body: JSON.stringify({ success: true }) });
     }

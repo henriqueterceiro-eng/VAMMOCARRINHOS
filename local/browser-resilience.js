@@ -30,7 +30,7 @@ async (page) => {
   });
   await page.evaluate(() => navigator.serviceWorker.ready);
   const cache = await page.evaluate(async () => {
-    const cache = await caches.open('vammo-cart-sw-v3');
+    const cache = await caches.open('vammo-cart-sw-v4');
     return (await cache.keys()).map(request => request.url);
   });
   if (cache.length < 12 || cache.some(url => !url.startsWith(new URL(page.url()).origin))) throw new Error('Offline cache missing or contains external requests');

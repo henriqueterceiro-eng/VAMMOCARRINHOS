@@ -110,6 +110,8 @@ tbody tr:hover { background: #f5fafd; }
 #login-role-info { background: #edf7fb !important; border-color: #c8e4ef !important; color: var(--wh) !important; }
 #login-role-info span, #login-status { color: var(--gr) !important; }
 #login-gate img { filter: brightness(.55) saturate(1.5); }
+#login-gate>div>div:first-of-type{color:#526b7e!important}
+#login-role-info strong{color:#006a8f!important}
 
 /* Mechanics: five steps, comfortable targets, camera recovery in the flow. */
 .app-checkin { background: #f3f6f8 !important; min-height: 100dvh; }

@@ -5469,7 +5469,7 @@ function showLoginInfo() {
   if (isSupervisor()) {
     el.innerHTML = `<strong style="color:#22c55e;">Supervisor · ${_SUPERVISOR_BASE}</strong><br><span style="font-size:11.5px;color:#aaa;">Faça login com seu e-mail @vammo.com autorizado pra esta base.</span>`;
   } else {
-    el.innerHTML = `<strong style="color:#00B4E5;">Gestor Central</strong><br><span style="font-size:11.5px;color:#aaa;">Acesso restrito: Henrique, Marcelo e João.</span>`;
+    el.innerHTML = `<strong style="color:#00B4E5;">Gestor Central</strong><br><span style="font-size:11.5px;color:#aaa;">Entre com sua conta corporativa de gestão.</span>`;
   }
 }
 
@@ -5523,6 +5523,7 @@ function initGoogleAuthGate(retry) {
       document.getElementById('gsi-button-wrap'),
       { theme: 'filled_black', size: 'large', shape: 'pill', text: 'continue_with', width: 300 }
     );
+    document.getElementById('login-status').textContent = 'Use sua conta corporativa para continuar.';
   } catch (e) {
     document.getElementById('login-status').innerHTML = '⚠️ Falha ao iniciar Google Sign-In.';
   }

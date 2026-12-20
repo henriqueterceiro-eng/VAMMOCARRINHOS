@@ -30,6 +30,7 @@
   async function api(action, payload = {}) {
     const token = credential();
     if (!token) { const error = new Error('Confirme sua conta Google para acessar os dados da equipe.'); error.code = 'AUTH_REQUIRED'; throw error; }
+    if (getConfig().presenceUrl !== DEFAULT_PRESENCE_URL) { const error = new Error('O servidor de celulares difere da integração oficial. Restaure a configuração do app antes de continuar.'); error.code = 'UNTRUSTED_SERVER'; throw error; }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 45000);
     try {

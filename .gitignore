@@ -3,4 +3,5 @@ output/
 node_modules/
 *.log
 local/presence-remote/
+local/carrinhos-remote/
 local/three-build/

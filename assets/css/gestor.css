@@ -60,7 +60,7 @@
       display: flex; align-items: center; gap: 12px;
       padding: 12px 20px; cursor: pointer;
       font-size: 14px; font-weight: 600;
-      color: var(--gr); transition: all .2s;
+      color: var(--gr); transition: background-color .2s, border-color .2s, color .2s, box-shadow .2s, transform .2s, opacity .2s;
       border-left: 3px solid transparent;
     }
     .nav-item:hover { background: var(--c1); color: var(--w2); }
@@ -191,7 +191,7 @@
       font-family: 'Barlow Condensed', sans-serif;
       font-size: 13px; font-weight: 700;
       letter-spacing: 1px; cursor: pointer;
-      transition: all .2s; text-transform: uppercase;
+      transition: background-color .2s, border-color .2s, color .2s, box-shadow .2s, transform .2s, opacity .2s; text-transform: uppercase;
     }
     .btn-az { background: var(--az); color: var(--bk); border: none; }
     .btn-az:hover { background: var(--azd); }
@@ -410,7 +410,7 @@
       color: var(--w2); cursor: pointer;
       font-family: 'Barlow Condensed', sans-serif;
       font-size: 13px; font-weight: 800; letter-spacing: 1.5px;
-      text-transform: uppercase; transition: all .15s;
+      text-transform: uppercase; transition: background-color .15s, border-color .15s, color .15s, box-shadow .15s, transform .15s, opacity .15s;
     }
     .dash-tab:hover { background: var(--c2); color: var(--az); border-color: var(--az); }
     .dash-tab.active { background: var(--az); border-color: var(--az); color: var(--bk); }
@@ -632,7 +632,7 @@
       font-family: 'Barlow Condensed', sans-serif;
       font-size: 15px; font-weight: 800;
       letter-spacing: 2px; text-transform: uppercase;
-      transition: all .2s;
+      transition: background-color .2s, border-color .2s, color .2s, box-shadow .2s, transform .2s, opacity .2s;
     }
     .base-tab:hover { color: var(--w2); }
     .base-tab.active { color: var(--az); border-bottom-color: var(--az); }
@@ -905,7 +905,7 @@
       border: 1px solid var(--yw); cursor: pointer;
       font-family: 'Barlow Condensed', sans-serif;
       font-size: 11px; font-weight: 800; letter-spacing: 1px;
-      text-transform: uppercase; transition: all .15s;
+      text-transform: uppercase; transition: background-color .15s, border-color .15s, color .15s, box-shadow .15s, transform .15s, opacity .15s;
     }
     .cart-force-btn:hover { background: var(--yw); color: var(--bk); }
 
@@ -972,7 +972,7 @@
       width: 26px; height: 24px; border-radius: 5px;
       background: var(--c2); border: 1px solid var(--bd);
       color: var(--w2); cursor: pointer; font-size: 12px; line-height: 1;
-      padding: 0; transition: all .12s;
+      padding: 0; transition: background-color .12s, border-color .12s, color .12s, box-shadow .12s, transform .12s, opacity .12s;
     }
     .est-row:hover button { background: var(--c1); }
     .est-row button:hover { color: var(--az); border-color: var(--az); }
@@ -991,7 +991,7 @@
       border: 1px solid var(--gn); cursor: pointer;
       font-family: 'Barlow Condensed', sans-serif;
       font-size: 12px; font-weight: 700; letter-spacing: 1px;
-      text-transform: uppercase; transition: all .15s;
+      text-transform: uppercase; transition: background-color .15s, border-color .15s, color .15s, box-shadow .15s, transform .15s, opacity .15s;
     }
     .btn-repor:hover { background: var(--gn); color: var(--bk); }
     .btn-repor[disabled] {
@@ -1005,7 +1005,7 @@
       display: flex; gap: 8px; padding: 12px;
       border: 1.5px solid var(--bd); border-radius: 10px;
       background: var(--c2); cursor: pointer;
-      transition: all .15s;
+      transition: background-color .15s, border-color .15s, color .15s, box-shadow .15s, transform .15s, opacity .15s;
     }
     .repor-tipo-opt:hover { border-color: var(--az); }
     .repor-tipo-opt input { margin-top: 2px; cursor: pointer; }

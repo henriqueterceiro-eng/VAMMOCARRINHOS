@@ -4,6 +4,7 @@ async(page)=>{
   page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(!r.url().startsWith(base)&&!r.url().startsWith('data:')&&!r.url().startsWith('blob:'))external.push(r.url())});
   await page.context().setOffline(false);await page.setViewportSize({width:1568,height:1050});await page.goto(base);
   await page.evaluate(async()=>{const r=await navigator.serviceWorker.ready;await r.update();const worker=r.installing||r.waiting;if(worker&&worker.state!=='activated')await new Promise(resolve=>worker.addEventListener('statechange',()=>{if(['activated','redundant'].includes(worker.state))resolve()}))});
+  await Promise.all([page.waitForEvent('load'),page.evaluate(()=>VammoDemo.reset())]);await page.waitForFunction(()=>!!window.VammoDemo);
   await page.goto(base+'vammo_cart_gestor.html');
   const login=page.getByRole('button',{name:'Entrar na demonstração',exact:true});if(await login.isVisible())await login.click();
   await page.evaluate(()=>VammoCarts.setView('compact'));await page.locator('.nav-item[data-panel="carrinhos"]').click();

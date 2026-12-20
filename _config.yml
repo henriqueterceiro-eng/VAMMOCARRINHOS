@@ -1,0 +1,10 @@
+# GitHub Pages publishes the application, excluding simulators and server tools.
+exclude:
+  - local
+  - backend
+  - output
+  - node_modules
+  - hmdm_connector.gs
+  - netlify.toml
+  - README.md
+  - assets/vendor/demo-fonts

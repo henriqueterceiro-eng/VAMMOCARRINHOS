@@ -1,5 +1,6 @@
 [build]
-  publish = "."
+  command = "node local/build-site.mjs"
+  publish = "output/site"
 
 # Redirects para URLs curtas (sem .html)
 [[redirects]]

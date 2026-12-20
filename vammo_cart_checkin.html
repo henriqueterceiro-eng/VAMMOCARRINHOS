@@ -17,10 +17,10 @@
   <link rel="manifest" href="checkin.webmanifest">
 
   <title>VAMMO · Carrinho</title>
-  <script src="assets/vendor/jsQR.js"></script>
-  <script src="assets/vendor/qrcode.min.js"></script>
+  <script src="assets/vendor/jsQR.js" defer></script>
+  <script src="assets/vendor/qrcode.min.js" defer></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
-  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700;800;900&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="assets/fonts/fonts.css" rel="stylesheet">
 
 <link rel="stylesheet" href="assets/css/checkin.css">
 <link rel="stylesheet" href="assets/css/interface.css">
@@ -35,7 +35,7 @@
 
 <!-- HEADER -->
 <div class="app-bar">
-  <img src="assets/img/cb45c2ffc504.png" alt="VAMMO" style="height:32px; flex-shrink:0;">
+  <img src="assets/img/cb45c2ffc504.png" alt="VAMMO" width="282" height="52" style="height:32px;width:auto;flex-shrink:0;">
   <div class="sep">·</div>
   <div class="page-title" id="bar-title">Carrinho</div>
   <div class="step-badge" id="step-badge"></div>
@@ -75,7 +75,6 @@
       <button onclick="salvarConfigUrl()" style="flex:1;padding:13px;border-radius:10px;border:none;background:var(--az);color:var(--bk);font-family:'Barlow Condensed',sans-serif;font-size:15px;font-weight:900;letter-spacing:2px;cursor:pointer;">💾 SALVAR</button>
       <button onclick="testarConfigUrl()" style="flex:1;padding:13px;border-radius:10px;border:1.5px solid var(--bd);background:transparent;color:var(--w2);font-family:'Barlow Condensed',sans-serif;font-size:15px;font-weight:700;letter-spacing:1px;cursor:pointer;">🧪 PING</button>
     </div>
-    <button onclick="testarEnvio()" style="width:100%;padding:13px;border-radius:10px;border:1.5px solid var(--gn);background:transparent;color:var(--gn);font-family:'Barlow Condensed',sans-serif;font-size:15px;font-weight:700;letter-spacing:1px;cursor:pointer;margin-bottom:12px;">📤 TESTAR ENVIO (registro fake)</button>
 
     <button class="modal-cancel" onclick="fecharConfig()">Fechar</button>
   </div>
@@ -85,7 +84,7 @@
 
   <!-- SCREEN: LOGIN -->
   <div class="screen active" id="screen-login">
-    <img class="login-logo" src="assets/img/cb45c2ffc504.png" alt="Vammo">
+    <img class="login-logo" src="assets/img/cb45c2ffc504.png" alt="Vammo" width="282" height="52" style="width:170px;height:auto;">
     <div class="s-title" style="color:var(--wh);text-align:center;">Bem-vindo</div>
     <div class="s-sub" style="text-align:center;">Entre com sua conta <b>@vammo.com</b></div>
 
@@ -353,12 +352,12 @@
   </div>
 </div>
 
-<script src="assets/js/domain.js"></script>
-<script src="assets/js/interface.js"></script>
-<script src="assets/js/qr-scanner.js"></script>
-<script src="assets/js/checkin.js"></script>
-<script src="assets/js/nc-workflow.js"></script>
-<script src="assets/js/camera-guide.js"></script>
+<script src="assets/js/domain.js" defer></script>
+<script src="assets/js/interface.js" defer></script>
+<script src="assets/js/qr-scanner.js" defer></script>
+<script src="assets/js/checkin.js" defer></script>
+<script src="assets/js/nc-workflow.js" defer></script>
+<script src="assets/js/camera-guide.js" defer></script>
 <!-- iframe oculto para receber o submit do form sem navegar a página -->
 <iframe name="gas-sink" style="display:none;" aria-hidden="true"></iframe>
 

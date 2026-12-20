@@ -47,9 +47,9 @@ await fs.mkdir('local/presence-remote/release-backup', { recursive: true });
 await fs.writeFile('local/presence-remote/release-backup/content.json', JSON.stringify(remote));
 await fs.writeFile('local/presence-remote/release-backup/deployment.json', JSON.stringify(previous));
 await json('/content', 'PUT', { files });
-const version = await json('/versions', 'POST', { description: 'Gestão de celulares: equipe, localização e transferência com histórico' });
+const version = await json('/versions', 'POST', { description: 'Gestão de celulares e central de alertas: equipe, localização, transferências e investigação por carrinho' });
 try {
-  await json('/deployments/' + deploymentId, 'PUT', { deploymentConfig: { ...previous.deploymentConfig, versionNumber: version.versionNumber, description: 'Gestão de celulares · 2026-12-14' } });
+  await json('/deployments/' + deploymentId, 'PUT', { deploymentConfig: { ...previous.deploymentConfig, versionNumber: version.versionNumber, description: 'Gestão de celulares e alertas · '+new Date().toISOString().slice(0,10) } });
   const base = 'https://script.google.com/macros/s/' + deploymentId + '/exec';
   const response = await fetch(base, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify({ _action: 'phones.list', credential: '' }) });
   const data = await response.json();

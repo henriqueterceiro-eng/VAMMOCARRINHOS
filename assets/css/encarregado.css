@@ -54,7 +54,7 @@
     background:transparent; border:1px solid var(--bd);
     color:var(--w2); cursor:pointer; font-size:20px;
     display:flex; align-items:center; justify-content:center;
-    transition:all .15s;
+    transition: background-color .15s, border-color .15s, color .15s, box-shadow .15s, transform .15s, opacity .15s;
   }
   .top-bar .icon-btn:hover, .top-bar .icon-btn:active { background:var(--c2); color:var(--az); border-color:var(--az); }
 
@@ -325,6 +325,6 @@
     font-family:'Barlow Condensed', sans-serif;
     font-size:22px; font-weight:900;
     letter-spacing:3px; text-transform:uppercase;
-    transition:all .2s;
+    transition: background-color .2s, border-color .2s, color .2s, box-shadow .2s, transform .2s, opacity .2s;
   }
   .picker-btn:hover { border-color:var(--az); background:rgba(46,194,255,.08); color:var(--az); }

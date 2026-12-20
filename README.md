@@ -1,6 +1,6 @@
 # Vammo Carrinhos
 
-Apps de gestão, conferência do mecânico e acompanhamento do encarregado. HTML, CSS e JavaScript sem build; integração com os serviços existentes de carrinhos, Google Workspace e Headwind MDM.
+Apps de gestão, conferência do mecânico e acompanhamento do encarregado. HTML, CSS e JavaScript; integração com carrinhos, Google Workspace e Headwind MDM. Revisão de publicação: `local/REVISAO-PUBLICACAO-2026-12-20.md`.
 
 ## Estrutura
 
@@ -14,6 +14,7 @@ Apps de gestão, conferência do mecânico e acompanhamento do encarregado. HTML
 - `assets/js/cart-3d.js`: uma cena WebGL com carrinhos instanciados, carregamento sob demanda, enquadramento e seleção por rótulo ou pelo modelo. Posições ilustrativas; falha de GPU mantém o painel compacto disponível.
 - `assets/js/agent.js`: central de alertas e investigação de ferramentas por histórico e evidências.
 - `backend/presence`: conector Apps Script do Headwind e API autenticada de celulares; ver o README dessa pasta.
+- `backend/carrinhos`: regras, autenticação e persistência atômica de estoque, reposição e aceite; ver `NC-ESTOQUE.md`.
 - `assets/css/interface.css`: identidade visual comum e responsividade. Os arquivos por app preservam os componentes específicos.
 - `assets/vendor`: jsQR 1.4.0, qrcodejs 1.0.0 e Three.js 0.187.0, com licenças. Leitor e visualização não dependem de CDN.
 - `sw.js`: cache somente dos arquivos do mecânico; rede primeiro, cache em falha. Não intercepta Google login nem Apps Script.
@@ -29,7 +30,7 @@ node local/build-demo.mjs
 
 Ele é gerado em `output/Vammo-Carrinhos-Demo-Offline/`. No Windows, abrir `INICIAR-DEMO.cmd` inicia a demonstração em `http://127.0.0.1:8837/`, com todos os arquivos locais, dados fictícios, login simulado e armazenamento separado. Não requer Node/Python para usar o pacote pronto. `PARAR-DEMO.cmd` encerra o servidor. A demo inclui gestor, líder, mecânico e encarregado e pode ser reiniciada pelo próprio app. Nunca publicar esse pacote como versão oficial.
 
-As fontes locais do pacote estão em `assets/vendor/demo-fonts/`, com licenças OFL. O builder só precisa baixar fontes na primeira preparação se esses arquivos não existirem. Para conferir o pacote: `node local/demo-package.test.cjs`. O teste real de navegação sem internet está em `local/browser-demo.js`; ele usa o servidor local do pacote e não instala mocks de rede do Playwright. Evidências e limites em `local/REVISAO-OFFLINE-2026-12-14.md`.
+As fontes WOFF2 do app e da demo estão em `assets/fonts/`, com licenças OFL. Para conferir o pacote: `node local/demo-package.test.cjs`. O teste de navegação sem internet está em `local/browser-demo.js`; ele usa o servidor local do pacote e não instala mocks de rede do Playwright. Evidências e limites em `local/REVISAO-OFFLINE-2026-12-14.md`.
 
 Para desenvolvimento com os serviços existentes:
 
@@ -48,6 +49,10 @@ node local/phones.test.cjs
 node local/phones-adapters.test.cjs
 node local/agent.test.cjs
 node local/agent-worker.test.cjs
+node local/nc-stock.test.cjs
+node local/nc-stock-adapters.test.cjs
+node local/carrinhos-bundle.test.mjs
+node local/build-site.mjs
 ```
 
 Para os cenários de navegador, abrir uma sessão do Playwright CLI, executar primeiro `local/browser-setup.js` com `run-code` e fazer login usando **Entrar para teste**. Depois executar os cenários de `browser-panels.js`, `browser-mechanic.js`, `browser-scanner.js`, `browser-resilience.js` e `browser-supervisor.js` na mesma sessão. Os arquivos são funções aceitas por `playwright-cli run-code`; as chamadas externas são interceptadas pelo setup.
