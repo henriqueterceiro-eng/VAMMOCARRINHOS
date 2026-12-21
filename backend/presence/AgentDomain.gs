@@ -108,7 +108,14 @@ var AgentDomain = (function () {
       var r = scoped.find(function (r) { return r.id === issue.recordId; });
       if (r) issue.evidence = { ts: r.ts, tipo: r.tipo, mechanic: r.mecanico || '', photos: r.fotos || {} };
     });
-    return { cart: target, issues: issues, reports: Object.keys(reports).map(function (tool) { return reports[tool]; }), latest: scoped.length ? scoped[scoped.length - 1] : null, coverage: { records: scoped.length, analyzed: scoped.filter(function (r) { return !!facts[r.id] && !r.integrityIssue; }).length } };
+    function photoCount(record) { return ['sup','inf','elv'].filter(function (slot) { return typeof record.fotos?.[slot] === 'string' && record.fotos[slot].trim(); }).length; }
+    var photoRecords = scoped.filter(function (record) { return photoCount(record)>0; });
+    var photoHistory = photoRecords.slice().reverse().map(function (record) {
+      var photos={};['sup','inf','elv'].forEach(function (slot) { photos[slot]=typeof record.fotos?.[slot]==='string'?record.fotos[slot]:''; });
+      return {recordId:record.id,ts:record.ts,tipo:record.tipo,mechanic:record.mecanico||'',photos:photos,integrityIssue:!!record.integrityIssue};
+    });
+    return { cart: target, issues: issues, reports: Object.keys(reports).map(function (tool) { return reports[tool]; }), latest: scoped.length ? scoped[scoped.length - 1] : null, photoHistory:photoHistory,
+      coverage: { records: scoped.length, analyzed: scoped.filter(function (r) { return !!facts[r.id] && !r.integrityIssue; }).length, recordsWithPhotos:photoRecords.length, recordsWithAllPhotos:photoRecords.filter(function (record) { return photoCount(record)===3; }).length, recordsWithoutPhotos:scoped.length-photoRecords.length, photoCount:photoRecords.reduce(function (sum,record) { return sum+photoCount(record); },0) } };
   }
   return { defaults: DEFAULTS, settings: settings, cart: cart, base: base, phoneAlerts: phoneAlerts, observation: observation, investigate: investigate, investigateCart: investigateCart, mergeAlerts: mergeAlerts };
 })();

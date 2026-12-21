@@ -19,6 +19,18 @@ test('cleared alerts and unrelated phone alerts do not appear as cart faults',()
 test('photo problems open the images of the exact affected record',()=>{const d=dossier([],[{id:'photo:b',category:'tools',entityId:'MC 03',recordId:'b',code:'photo_missing',title:'Fotos incompletas',active:true}]);assert.equal(d.issues[0].evidence.photos.inf,'b');assert.equal(d.reports.length,0)});
 test('an open NC outside the history window remains visible without inventing dates',()=>{const d=ctx.AgentDomain.investigateCart([],{},'MC03',[nc],[]);assert.equal(d.issues.length,1);assert.equal(d.coverage.records,0);assert.equal(d.reports[0].interval,null)});
 test('inconsistent records remain explicit gaps in the cart investigation',()=>{const d=ctx.AgentDomain.investigateCart([r('bad','MC 03',{integrityIssue:true})],{},'MC03',[],[]);assert.equal(d.issues[0].code,'record_integrity');assert.equal(d.coverage.analyzed,0)});
+test('a gallery remains available with AI disabled and no analyzed records',()=>{const d=ctx.AgentDomain.investigateCart(history,{},'MC03',[],[]);assert.equal(d.coverage.analyzed,0);assert.equal(d.coverage.recordsWithPhotos,2);assert.equal(d.coverage.photoCount,6);assert.deepEqual(Array.from(d.photoHistory,e=>e.recordId),['b','a']);assert.equal(d.photoHistory[0].photos.sup,'a');assert.ok(!JSON.stringify(d.photoHistory).includes('other'))});
+test('a long history separates available photos from unlinked historical records',()=>{
+  const records=Array.from({length:112},(_,i)=>r('history-'+i,'OC 04',{ts:new Date(Date.UTC(2026,8,1,0,i)).toISOString(),fotos:i<12?{}:{sup:'s'+i,inf:'i'+i,elv:'e'+i}}));
+  const d=ctx.AgentDomain.investigateCart(records.reverse(),{},'OC04',[],[]);
+  assert.equal(d.coverage.records,112);assert.equal(d.coverage.recordsWithPhotos,100);assert.equal(d.coverage.recordsWithAllPhotos,100);assert.equal(d.coverage.recordsWithoutPhotos,12);assert.equal(d.coverage.photoCount,300);assert.equal(d.coverage.analyzed,0);
+  assert.equal(d.photoHistory.length,100);assert.equal(d.photoHistory[0].recordId,'history-111');assert.equal(d.photoHistory[99].recordId,'history-12');
+});
+test('flags and blank values never count as linked photos',()=>{
+  const d=ctx.AgentDomain.investigateCart([r('flags','MC 03',{fotos:{sup:true,inf:' ',elv:null}}),r('partial','MC 03',{fotos:{sup:'linked-photo',inf:true}})],{},'MC03',[],[]);
+  assert.equal(d.coverage.recordsWithPhotos,1);assert.equal(d.coverage.recordsWithAllPhotos,0);assert.equal(d.coverage.recordsWithoutPhotos,1);assert.equal(d.coverage.photoCount,1);assert.equal(d.photoHistory.length,1);assert.equal(d.photoHistory[0].photos.inf,'');
+});
+test('inconsistent metadata is disclosed alongside available gallery photos',()=>{const d=ctx.AgentDomain.investigateCart([r('warning','MC 03',{integrityIssue:true})],{},'MC03',[],[]);assert.equal(d.photoHistory[0].integrityIssue,true);assert.equal(d.coverage.recordsWithPhotos,1);assert.equal(d.coverage.analyzed,0)});
 ctx.P_=()=>({getProperty:()=>null});ctx.PHONES_CARRINHOS_SHEET='fake';
 const rows=[['a',tool,'faltando','MC 03','','',date,'',''],['b','Fechada','faltando','MC 03','','',date,date,''],['c','PRIVATE','faltando','OC 01','','',date,'','']];
 ctx.SpreadsheetApp={openById:()=>({getSheetByName:()=>({getLastRow:()=>4,getRange:()=>({getValues:()=>rows})})})};
@@ -27,7 +39,7 @@ ctx.phonesActor_=()=>({central:false,bases:['Mooca'],email:'leader@example.inval
 ctx.agentSource_=()=>({records:history,cartBases:{'MC 03':'Mooca','OC 01':'Osasco','MC 40':'Mooca'},lookbackDays:90});
 ctx.agentStore_=()=>({all:()=>({})});ctx.agentConfig_=()=>({limits:ctx.AgentDomain.defaults,lookbackDays:90});ctx.agentFacts_=()=>facts;
 ctx.agentPublicConfig_=()=>({enabled:false,visionReady:false});ctx.agentQueue_=records=>{assert.ok(records.every(r=>r.carrinho==='MC 03'));return records.length};
-test('a forged request cannot investigate another base or disclose its NCs',()=>{const result=ctx.agentDispatch_({_action:'agent.cart',cart:'OC01',central:true});assert.equal(result.error.code,'NOT_FOUND')});
+test('a forged request cannot investigate another base or disclose its NCs and photos',()=>{const result=ctx.agentDispatch_({_action:'agent.cart',cart:'OC01',central:true});assert.equal(result.error.code,'NOT_FOUND');assert.equal(result.dossier,undefined)});
 test('the cart endpoint works without specifying a tool',()=>{const result=ctx.agentDispatch_({_action:'agent.cart',cart:'MC03'});assert.equal(result.ok,true);assert.equal(result.dossier.reports[0].tool,tool)});
 test('the cart queue includes only that cart records',()=>{const result=ctx.agentDispatch_({_action:'agent.cart.queue',cart:'MC03'});assert.equal(result.queued,2)});
 test('a catalogued cart with no history returns an honest empty investigation',()=>{const result=ctx.agentDispatch_({_action:'agent.cart',cart:'MC40'});assert.equal(result.ok,true);assert.equal(result.dossier.coverage.records,0)});

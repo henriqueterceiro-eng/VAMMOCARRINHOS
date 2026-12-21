@@ -63,6 +63,8 @@ Para celulares, executar `browser-setup.js`, depois `browser-phones-setup.js`, `
 
 Para o agente, instalar também `browser-agent-setup.js` antes do login e executar `browser-agent.js`. Para a tela integrada de carrinhos, gerar a demo com `node local/build-demo.mjs`, iniciar o servidor local em 8837 e executar `browser-fleet-3d.js` nessa demonstração, sem mocks de rede. São 32 cenários: modos compacto/3D, 40–60 unidades, seleção e filtros compartilhados, bases, investigação específica, QR, persistência da preferência, celular e perda/recuperação de contexto. A cena não mantém animação quando está parada. `browser-demo.js` cobre a regressão dos demais fluxos offline; `browser-demo-migration.js` verifica a preservação do histórico fictício na atualização de 8 para 40 carrinhos na Mooca.
 
+`browser-agent-photos.js` usa os mesmos setups, em sessão nova, para conferir a galeria sem chave/ativação da IA, o histórico expansível, os avisos de arquivos não vinculados, a recuperação de falha da prévia, a troca de carrinho e quatro larguras de tela. Não executa inferência real. As regras de cobertura e isolamento ficam em `node local/cart-investigation.test.cjs`.
+
 O modelo foi construído a partir da foto fornecida: estrutura azul, duas gavetas claras, prateleiras e rodízios. Ele é ilustrativo; a análise das ferramentas usa as fotos reais publicadas. O bundle Three.js foi preparado com esbuild 0.28.2; a fonte temporária fica ignorada em `local/three-build/`.
 
 O funcionamento e a ativação do agente estão descritos em `backend/presence/AGENTE.md`. A análise visual precisa de `OPENAI_API_KEY` no servidor e da ativação pela gestão central. Os testes usam respostas simuladas e não comprovam precisão visual em fotos reais da oficina.

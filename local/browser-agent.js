@@ -34,7 +34,7 @@ async (page) => {
   await page.locator('#agent-report').scrollIntoViewIfNeeded();await page.screenshot({path:'output/playwright/agente-investigacao-desktop.png'});
   await page.evaluate(()=>window.__qaAgentMode('no_start'));await page.getByRole('button',{name:'Ver evidências',exact:true}).click();
   await page.waitForFunction(()=>document.querySelector('.agent-interval').textContent.includes('Sem evidência anterior'));
-  check('missing earlier evidence is shown without an invented date',await page.locator('.agent-evidence').first().textContent().then(t=>t.includes('Não há foto anterior')));
+  check('missing earlier evidence is shown without an invented date',await page.locator('.agent-comparison .agent-evidence').first().textContent().then(t=>t.includes('Não há foto anterior')));
   await page.evaluate(()=>window.__qaAgentMode('not_configured'));await page.getByRole('button',{name:'Solicitar análise das fotos',exact:true}).click();
   await page.waitForFunction(()=>document.querySelector('#agent-message').textContent.includes('precisa ativar'));
   check('a queued request does not claim the AI already analyzed photos',await page.locator('#agent-message').textContent().then(t=>t.includes('fila')&&t.includes('ativar')));
