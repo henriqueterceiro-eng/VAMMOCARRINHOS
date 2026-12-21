@@ -2,7 +2,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
+import {versionAssets} from './version-assets.mjs';
 const root=path.resolve(fileURLToPath(new URL('..',import.meta.url))),target=path.join(root,'output','site');
+await versionAssets({root});
 if(target!==path.join(root,'output','site')||!target.startsWith(root+path.sep))throw new Error('Destino de publicação inválido.');
 await fs.access(path.join(root,'vammo_cart_gestor.html'));
 let resolved=target;try{resolved=await fs.realpath(target)}catch(error){if(error.code!=='ENOENT')throw error;}

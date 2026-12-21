@@ -16,11 +16,12 @@ for (const role of ['checkin', 'gestor', 'encarregado']) {
   const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(match => match[1]);
   assert.equal(new Set(ids).size, ids.length, 'Duplicate IDs in ' + role);
   for (const match of html.matchAll(/(?:href|src)="((?:assets\/|[a-z]+\.webmanifest)[^"]*)"/g)) {
-    assert.ok(fs.existsSync(match[1]), 'Missing asset: ' + match[1]);
+    assert.ok(fs.existsSync(match[1].split(/[?#]/)[0]), 'Missing asset: ' + match[1]);
   }
   for (const script of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) new vm.Script(script[1]);
   assert.ok(!html.includes('user-scalable=no'), 'Zoom must be available');
 }
 for (const role of ['gestor', 'checkin']) JSON.parse(fs.readFileSync(role + '.webmanifest', 'utf8'));
 assert.ok(!fs.readFileSync('assets/js/gestor.js', 'utf8').includes('VMO-A1B2C'), 'Production must not seed fake records');
+require('node:child_process').execFileSync(process.execPath,['local/version-assets.mjs'],{stdio:'pipe'});
 console.log('JavaScript syntax, HTML IDs, local dependencies, manifests and production seed checks passed.');
