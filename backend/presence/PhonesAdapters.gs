@@ -30,6 +30,7 @@ function phonesRepository_() {
     return found ? parse(found) : null;
   }
   return {
+    refresh: function () { snapshots = {}; },
     records: function () { var out = {}; rows('Celulares_Vinculos').forEach(function (row) { out[String(row[0])] = parse(row); }); return out; },
     record: function (id) { var found = rows('Celulares_Vinculos').find(function (row) { return String(row[0]) === String(id); }); return found ? parse(found) : null; },
     operation: operation,
@@ -148,12 +149,13 @@ function phonesBase_(raw, people) {
   return PHONES_BASES.find(function (base) { return names.indexOf(base.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()) >= 0; }) || '';
 }
 function phonesGateway_(people) {
+  var onlineMs = cfg_().onlineMs;
   function normalize(raw, locations) {
     var location = locations && locations[raw.number];
     var lat = location && Number(location.lat), lon = location && Number(location.lon), ts = location && Number(location.ts);
     var hasLocation = Number.isFinite(lat) && Math.abs(lat) <= 90 && Number.isFinite(lon) && Math.abs(lon) <= 180 && ts > 0;
     return Object.assign({}, raw, {
-      base: phonesBase_(raw, people), online: raw.lastUpdate > 0 && Date.now() - raw.lastUpdate < cfg_().onlineMs,
+      base: phonesBase_(raw, people), online: raw.lastUpdate > 0 && Date.now() - raw.lastUpdate < onlineMs,
       lat: hasLocation ? lat : null, lon: hasLocation ? lon : null,
       locTs: hasLocation ? ts : null, locFonte: hasLocation ? location.gps ? 'GPS' : 'Rede' : ''
     });
@@ -161,7 +163,8 @@ function phonesGateway_(people) {
   return {
     list: function () {
       var devices = phonesRawDevices_(false);
-      var locations = fetchLocations_(CacheService.getScriptCache().get('phones_mdm_token_v1') || undefined);
+      var locations = {}, cached = CacheService.getScriptCache().get('locs');
+      if (cached) { try { locations = JSON.parse(cached); } catch (_) {} }
       return devices.map(function (raw) { return normalize(raw, locations); });
     },
     get: function (id) {
@@ -175,7 +178,25 @@ function phonesGateway_(people) {
       if (!light.configName && light.configId === known.configId) light.configName = known.configName;
       return normalize(light, null);
     },
+    location: phonesLocation_,
     setDescription: function (id, description) { phonesHeadwindRequest_('/rest/private/devices/' + id + '/description', 'post', description); },
     invalidate: function () { var cache = CacheService.getScriptCache(); cache.remove('phones_raw_devices_v1'); cache.remove('devices'); }
   };
+}
+function phonesLocation_(raw) {
+  var cache = CacheService.getScriptCache(), key = 'phones_loc_v1_' + phonesHash_([raw.id,raw.serial,raw.number].join('|')), cached = cache.get(key);
+  if (cached) return JSON.parse(cached);
+  var data = phonesHeadwindRequest_('/rest/plugins/devicelog/log/private/search','post',{deviceNumber:raw.number,messageFilter:'location update',applicationFilter:null,dateFrom:null,dateTo:null,pageNum:1,pageSize:50});
+  var body = data.data || data, items = body.items || body.logs || (Array.isArray(body) ? body : null);
+  if (!Array.isArray(items)) PhonesDomain.fail('LOCATION_UNAVAILABLE','O Headwind não confirmou a consulta de localização. A lista de celulares continua disponível.');
+  var latest = null;
+  items.forEach(function (row) {
+    if (String(row.deviceNumber || '') !== raw.number) return;
+    var match = LOC_RX.exec(String(row.message || '')), ts = Number(row.createTime) || Date.parse(row.createTime);
+    if (!match || !Number.isFinite(ts) || ts <= 0 || ts > Date.now()+300000) return;
+    var lat = Number(match[1]), lon = Number(match[2]), gps = /^GPS/i.test(String(row.message || ''));
+    if (Math.abs(lat)>90 || Math.abs(lon)>180) return;
+    if (!latest || ts>latest.locTs || ts===latest.locTs && gps) latest = {lat:lat,lon:lon,locTs:ts,locFonte:gps?'GPS':'Rede'};
+  });
+  var result = latest || {lat:null,lon:null,locTs:null,locFonte:''};cache.put(key,JSON.stringify(result),60);return result;
 }

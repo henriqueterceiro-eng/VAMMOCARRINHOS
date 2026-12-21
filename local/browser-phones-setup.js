@@ -30,6 +30,7 @@ async (page) => {
       return respond({ ok: true, devices: scoped, people: people.filter(person => !selectedBase || person.base === selectedBase), actor: { sub: 'qa-actor', email: 'henrique.terceiro@vammo.com', central: !selectedBase, bases: selectedBase ? [selectedBase] : ['Mooca', 'Osasco'] }, bases: selectedBase ? [selectedBase] : ['Mooca', 'Osasco'], locationCacheSeconds: 300, serverTime: new Date().toISOString() });
     }
     if (input._action === 'phones.history') return respond({ ok: true, history: [...operations.values()].filter(op => op.deviceId === input.deviceId) });
+    if (input._action === 'phones.location') { const device=devices.find(d=>d.deviceId===input.deviceId);return device?respond({ok:true,device:{...device,lat:-23.54,lon:-46.62,locTs:Date.now()-120000,locFonte:'GPS'}}):error('NOT_FOUND','Aparelho não encontrado.'); }
     function commit(operation) {
       const device = devices.find(item => item.deviceId === operation.deviceId);
       device.ownerEmail = operation.toEmail; device.base = operation.toBase; device.version++;

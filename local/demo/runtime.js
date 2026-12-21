@@ -72,6 +72,7 @@
       return {ok:true,devices,people:state.people.filter(p=>PhonesDomain.canSee(user,p.base)&&(!base||p.base===base)),actor:user,bases:user.bases,serverTime:new Date().toISOString(),locationCacheSeconds:300};
     }
     if(input._action==='phones.history')return {ok:true,history:app.history(user,input.deviceId)};
+    if(input._action==='phones.location')return {ok:true,device:app.scopeDevice(user,input.deviceId).device};
     if(input._action==='phones.transfer'||input._action==='phones.reconcile'){
       const result=input._action==='phones.transfer'?app.transfer(user,input):app.reconcile(user,input.operationId);save(state);return {ok:true,...result};
     }

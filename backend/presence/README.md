@@ -4,11 +4,13 @@ Apps Script existente Vammo Presence. Reutiliza as propriedades de conexão com 
 
 ## API
 
-POST JSON com `Content-Type: text/plain;charset=UTF-8` na mesma URL `/exec` existente. `_action` aceita `phones.list`, `phones.history`, `phones.transfer` e `phones.reconcile`. `credential` recebe o ID token Google do login do gestor. O servidor verifica a assinatura RSA com os certificados públicos do Google, audiência, emissor, validade e domínio Workspace. A biblioteca node-forge 1.4.5 está incluída em `Forge.gs`, com licença, para a verificação no runtime V8.
+POST JSON com `Content-Type: text/plain;charset=UTF-8` na mesma URL `/exec` existente. `_action` aceita `phones.list`, `phones.location`, `phones.history`, `phones.transfer` e `phones.reconcile`. `credential` recebe o ID token Google do login do gestor. O servidor verifica a assinatura RSA com os certificados públicos do Google, audiência, emissor, validade e domínio Workspace. A biblioteca node-forge 1.4.5 está incluída em `Forge.gs`, com licença, para a verificação no runtime V8.
 
 O papel e as equipes são definidos no servidor. A planilha de carrinhos fornece `Acessos` (Base, Email) e `Colaboradores` (Email, Nome, Base). Gestores centrais vêm de `CELULARES_ADMIN_EMAILS`, ou da lista inicial dos quatro administradores já usados pelo app. A coluna opcional `Ativo` dos colaboradores exclui destinatários marcados como inativos; ela não é uma integração automática com o RH.
 
 Os supervisores recebem somente aparelhos de suas bases, incluindo aparelhos sem histórico de carrinho. A equipe inicial vem do colaborador cadastrado ou da configuração/grupo do Headwind. Após uma atribuição, o vínculo formal passa a ser a referência. Aparelhos sem equipe ficam disponíveis para regularização pela gestão central. A localização mantém o horário original recebido do agente, com cache de cinco minutos. Não é rastreamento em tempo real.
+
+Desde a revisão de 21/12, a abertura da lista usa apenas posições já disponíveis no cache, sem aguardar os logs de GPS. `phones.location` consulta o aparelho escolhido, com filtro por número, limite de 50 eventos e cache de um minuto por ID/serial/número. A equipe, o responsável e a identidade física são conferidos antes e depois da busca. A configuração é lida uma vez por instância do gateway; não há leitura de propriedades para cada linha da lista.
 
 ## Transferência e devolução
 

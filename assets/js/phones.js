@@ -3,7 +3,7 @@
 (function () {
   const $ = id => document.getElementById(id);
   const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
-  const state = { devices: [], people: [], actor: null, bases: [], credential: '', loading: null, loaded: false, error: '', pending: new Map(), submitting: false, authRendered: false, generation: 0 };
+  const state = { devices: [], people: [], actor: null, bases: [], credential: '', loading: null, loaded: false, error: '', pending: new Map(), submitting: false, authRendered: false, generation: 0, mapRequest: 0 };
   const labels = { assigned: 'Com responsável', awaiting_return: 'Aguardando devolução', available: 'Disponível', unassigned: 'Sem responsável' };
   const kinds = { assign: 'Transferência de responsável', return: 'Devolução solicitada', release: 'Devolução recebida' };
   function claims(token) { try { const part = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'); return JSON.parse(decodeURIComponent(Array.from(atob(part), c => '%' + c.charCodeAt(0).toString(16).padStart(2, '0')).join(''))); } catch (_) { return null; } }
@@ -46,6 +46,10 @@
         error.code = data.error?.code || 'SERVICE_UNAVAILABLE'; throw error;
       }
       return data;
+    } catch (error) {
+      if(error.name==='AbortError'){const timeout=new Error('A consulta demorou além do esperado. Tente atualizar novamente.');timeout.code='REQUEST_TIMEOUT';throw timeout;}
+      if(error instanceof TypeError){const network=new Error('Não foi possível conectar ao serviço de celulares. Confira a conexão e tente novamente.');network.code='NETWORK_UNAVAILABLE';throw network;}
+      throw error;
     } finally { clearTimeout(timer); }
   }
   function message(text, type = 'info') {
@@ -139,18 +143,33 @@
         '<dl class="phone-metadata"><div><dt>Bateria</dt><dd>' + (item.battery == null ? 'Não informada' : escape(item.battery) + '%') + '</dd></div><div><dt>Última conexão</dt><dd title="' + escape(date(item.lastUpdate)) + '">' + escape(age(item.lastUpdate)) + '</dd></div><div><dt>Serial</dt><dd>' + escape(item.serial || 'Não informado') + '</dd></div><div><dt>IMEI</dt><dd>' + escape(item.imei || 'Não informado') + '</dd></div></dl>' +
         (warning ? '<p class="phone-warning">' + escape(warning) + '</p>' : '') +
         (pending ? '<div class="phone-pending-note"><p>Atualização em conferência. A entrega não precisa ser repetida.</p>' + (pending.canReconcile !== false ? '<button type="button" data-phone-action="reconcile" data-id="' + id + '">Conferir atualização</button>' : '<p>Aguardando conferência por ' + escape(pending.actorEmail) + '.</p>') + '</div>' : '') +
-        '<div class="phone-actions"><button type="button" data-phone-action="map" data-id="' + id + '" ' + (!hasLocation ? 'disabled' : '') + '>Localizar</button><button type="button" data-phone-action="history" data-id="' + id + '">Histórico</button><button type="button" class="phone-primary" data-phone-action="transfer" data-id="' + id + '" ' + (pending || item.syncStatus === 'hardware_changed' ? 'disabled' : '') + '>Alterar responsável</button></div>' +
-        '<p class="phone-location-note">' + (hasLocation ? 'Última posição: ' + escape(date(item.locTs)) + ' · ' + escape(item.locFonte || 'Origem não informada') : 'Localização ainda não recebida do aparelho.') + '</p></article>';
+        '<div class="phone-actions"><button type="button" data-phone-action="map" data-id="' + id + '" ' + (item.syncStatus !== 'confirmed' ? 'disabled' : '') + '>Localizar</button><button type="button" data-phone-action="history" data-id="' + id + '">Histórico</button><button type="button" class="phone-primary" data-phone-action="transfer" data-id="' + id + '" ' + (pending || item.syncStatus === 'hardware_changed' ? 'disabled' : '') + '>Alterar responsável</button></div>' +
+        '<p class="phone-location-note">' + (hasLocation ? 'Última posição: ' + escape(date(item.locTs)) + ' · ' + escape(item.locFonte || 'Origem não informada') : 'A posição é consultada ao abrir Localizar.') + '</p></article>';
     }).join('') || '<div class="phones-empty"><h2>Nenhum celular encontrado</h2><p>' + (state.devices.length ? 'Revise os filtros de equipe, situação e busca.' : 'Os aparelhos aparecem pela equipe cadastrada, mesmo sem check-in em carrinho. Aparelhos sem equipe definida precisam ser vinculados pela gestão central.') + '</p></div>';
   }
   function changeBase() { render(); }
-  function closeDialog(id = 'phones-dialog') { const dialog = $(id); if (dialog?.open) dialog.close(); if (id === 'phones-map') $('phones-map-content').replaceChildren(); }
-  function map(id) {
-    const item = device(id); if (!item || !Number.isFinite(item.lat) || !Number.isFinite(item.lon)) return;
+  function closeDialog(id = 'phones-dialog') { const dialog = $(id); if (dialog?.open) dialog.close(); if (id === 'phones-map') {state.mapRequest++;$('phones-map-content').replaceChildren();} }
+  async function map(id) {
+    const item=device(id);if(!item)return;
+    const request=++state.mapRequest;
+    if(Number.isFinite(item.lat)&&Number.isFinite(item.lon)){renderMap(item);return;}
+    const generation=state.generation,dialog=$('phones-map'),root=$('phones-map-content');
+    const heading='<div class="phone-dialog-heading"><h2 id="phones-map-title">Última posição do celular '+escape(id)+'</h2><button type="button" data-close="phones-map" aria-label="Fechar mapa">×</button></div>';
+    root.innerHTML=heading+'<p role="status">Consultando a última posição deste aparelho…</p>';if(!dialog.open)dialog.showModal();
+    try{const data=await api('phones.location',{deviceId:id});if(generation!==state.generation||request!==state.mapRequest||!dialog.open)return;
+      const current=device(id),fresh=data.device;
+      if(!current||!fresh||current.version!==fresh.version||current.ownerEmail!==fresh.ownerEmail||current.serial!==fresh.serial)throw new Error('O cadastro mudou durante a consulta. Atualize a lista antes de localizar.');
+      Object.assign(current,{lat:fresh.lat,lon:fresh.lon,locTs:fresh.locTs,locFonte:fresh.locFonte});render();
+      if(!Number.isFinite(current.lat)||!Number.isFinite(current.lon)){root.innerHTML=heading+'<p role="status">O Headwind ainda não recebeu uma localização válida deste aparelho. Confira a permissão de localização e a comunicação do celular.</p>';return;}
+      renderMap(current);
+    }catch(error){if(generation===state.generation&&request===state.mapRequest&&dialog.open)root.innerHTML=heading+'<p role="status" class="phone-form-error">'+escape(error.message)+'</p>';}
+  }
+  function renderMap(item) {
+    const id=item.deviceId;
     const lat = item.lat, lon = item.lon, box = [lon - .004, lat - .004, lon + .004, lat + .004].join(',');
     const stale = Date.now() - Number(item.locTs) > 15 * 60000;
     $('phones-map-content').innerHTML = '<div class="phone-dialog-heading"><h2 id="phones-map-title">Última posição do celular ' + escape(id) + '</h2><button type="button" data-close="phones-map" aria-label="Fechar mapa">×</button></div><p><strong>' + escape(date(item.locTs)) + '</strong> · ' + escape(age(item.locTs)) + '</p><p>' + (item.locFonte === 'Rede' ? 'Posição aproximada por rede; a precisão pode ser menor.' : 'Posição informada pelo GPS do aparelho.') + '</p>' + (stale ? '<p class="phone-warning">Esta posição é antiga. Ela não confirma onde o aparelho está agora.</p>' : '') + '<iframe title="Última posição recebida do celular" referrerpolicy="no-referrer" src="https://www.openstreetmap.org/export/embed.html?bbox=' + box + '&amp;layer=mapnik&amp;marker=' + lat + ',' + lon + '"></iframe><p>Aparelhos sem sinal ou desligados mantêm a última posição recebida.</p><a class="btn-primary" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/search/?api=1&amp;query=' + lat + ',' + lon + '">Abrir no Google Maps</a>';
-    $('phones-map').showModal();
+    if(!$('phones-map').open)$('phones-map').showModal();
   }
   async function history(id) {
     const item = device(id); if (!item) return;
@@ -203,7 +222,7 @@
       await refresh();
       message(payload.kind === 'return' ? 'Devolução solicitada. O responsável foi mantido até o recebimento do aparelho.' : payload.kind === 'release' ? 'Devolução recebida e confirmada no Headwind. O aparelho está disponível.' : 'Responsável atualizado e confirmado no Headwind. O histórico foi preservado.', 'success');
     } catch (error) {
-      const uncertain = !error.code || ['PENDING_CONFIRMATION', 'SERVICE_UNAVAILABLE', 'MDM_UNAVAILABLE', 'BUSY'].includes(error.code);
+      const uncertain = !error.code || ['PENDING_CONFIRMATION', 'SERVICE_UNAVAILABLE', 'MDM_UNAVAILABLE', 'BUSY', 'REQUEST_TIMEOUT', 'NETWORK_UNAVAILABLE'].includes(error.code);
       if (uncertain) {
         closeDialog(); message('A atualização ainda não foi confirmada. Use Conferir atualização neste aparelho; não repita a entrega.', 'warning'); render();
       } else {

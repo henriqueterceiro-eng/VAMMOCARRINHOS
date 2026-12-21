@@ -20,6 +20,15 @@ function phonesDispatch_(request) {
         locationCacheSeconds: LOC_CACHE_S, serverTime: new Date().toISOString() };
     }
     if (action === 'phones.history') return { ok: true, history: app.history(actor, request.deviceId) };
+    if (action === 'phones.location') {
+      var before = app.scopeDevice(actor,request.deviceId);
+      if (before.device.syncStatus!=='confirmed') PhonesDomain.fail('LOCATION_REQUIRES_REVIEW','Confira a divergência de responsável ou de aparelho antes de consultar a posição.');
+      var position = gateway.location(before.raw);
+      if (repository.refresh) repository.refresh();
+      var after = app.scopeDevice(actor,request.deviceId);
+      if (after.device.syncStatus!=='confirmed' || before.device.version!==after.device.version || before.device.ownerEmail!==after.device.ownerEmail || before.raw.serial!==after.raw.serial || before.raw.number!==after.raw.number) PhonesDomain.fail('STALE_DEVICE','O cadastro mudou durante a consulta. Atualize a lista antes de localizar.');
+      return {ok:true,device:Object.assign({},after.device,position)};
+    }
     if (action === 'phones.transfer' || action === 'phones.reconcile') {
       var result = action === 'phones.transfer' ? app.transfer(actor, request) : app.reconcile(actor, String(request.operationId || ''));
       return { ok: true, confirmed: result.confirmed, device: result.device, operation: phonesPublicOperation_(result.operation) };

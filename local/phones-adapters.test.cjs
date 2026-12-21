@@ -17,6 +17,7 @@ context.UrlFetchApp = { fetch: (url, options) => {
   return { getResponseCode: () => status, getContentText: () => JSON.stringify(data) };
 } };
 context.fetchLocations_ = () => ({ 'Nome antigo': { lat: -23.5, lon: -46.6, ts: Date.now() - 600000, gps: true } });
+memory.set('locs',JSON.stringify(context.fetchLocations_()));
 let assertions = 0;
 function check(name, work) { work(); assertions++; console.log('PASS', name); }
 check('Headwind configuration lookup is preserved even when DeviceView has no configName', () => assert.equal(context.phonesRawDevices_(false)[0].configName, 'Mecânicos Mooca'));

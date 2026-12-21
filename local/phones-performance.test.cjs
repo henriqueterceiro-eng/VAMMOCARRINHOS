@@ -1,0 +1,23 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const memory=new Map([['phones_mdm_token_v1','test-token']]),requests=[];
+let propertyReads=0,liveLocationReads=0;
+const properties={HMDM_URL:'https://mdm.invalid',HMDM_LOGIN:'fixture',HMDM_PASSWORD:'fixture',ONLINE_MIN:'15'};
+const devices=Array.from({length:253},(_,i)=>({id:i+1,number:'TEST-'+(i+1),description:'',serial:'SERIAL-'+(i+1),configurationId:i%2?22:11,lastUpdate:Date.now(),groups:[],info:{batteryLevel:70}}));
+const context=vm.createContext({console,PropertiesService:{getScriptProperties:()=>({getProperty:key=>{propertyReads++;return properties[key]||null}})},CacheService:{getScriptCache:()=>({get:key=>memory.get(key)||null,put:(key,value)=>memory.set(key,value),remove:key=>memory.delete(key)})},UrlFetchApp:{fetch:(url,options)=>{
+  assert.ok(url.endsWith('/rest/private/devices/search'),'no device mutation is allowed in this regression');
+  const query=JSON.parse(options.payload);requests.push(query);
+  const items=devices.slice((query.pageNum-1)*query.pageSize,query.pageNum*query.pageSize);
+  return {getResponseCode:()=>200,getContentText:()=>JSON.stringify({status:'OK',data:{configurations:[{id:11,name:'Mecânicos Mooca'},{id:22,name:'Mecânicos Osasco'}],devices:{items,totalItemsCount:devices.length}}})};
+}}});
+for(const file of ['PhonesDomain','Code','PhonesAuth','PhonesAdapters','PhonesApi'])vm.runInContext(fs.readFileSync('backend/presence/'+file+'.gs','utf8'),context);
+context.phonesActor_=()=>({email:'gestor.test@vammo.com',sub:'test',central:true,bases:['Mooca','Osasco']});context.phonesDirectory_=()=>({people:[]});
+context.fetchLocations_=()=>{liveLocationReads++;return {}};
+const result=context.phonesDispatch_({_action:'phones.list',credential:'fixture'});
+assert.equal(result.ok,true,JSON.stringify(result.error));assert.equal(result.devices.length,253);
+assert.equal(requests.length,2);assert.ok(propertyReads<=24,'253 phones triggered '+propertyReads+' property reads instead of a constant number');
+assert.equal(liveLocationReads,0,'opening the directory must not wait for live GPS logs');
+assert.ok(result.devices.every(d=>d.lat===null&&d.lon===null));
+const coldPropertyReads=propertyReads;
+context.fetchLocations_=()=>{throw new Error('The GPS service is unavailable')};
+assert.equal(context.phonesDispatch_({_action:'phones.list',credential:'fixture'}).devices.length,253);
+console.log(JSON.stringify({passed:true,devices:result.devices.length,headwindQueries:requests.length,coldPropertyReads,warmPropertyReads:propertyReads-coldPropertyReads,liveLocationReads}));

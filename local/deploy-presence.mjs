@@ -1,16 +1,14 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import vm from 'node:vm';
+import {googleAccessToken} from './google-session.mjs';
 
 const projectId = '1C_QQpi4ZyhS7PkfQhCCD9hC6z5J6WTy0t7F8jBzgzTfYLimPDiMo3BJ7';
 const deploymentId = 'AKfycbz-yRCeTwX-zxgUVSTAdaRe6ILlnkYgasqBK_lrTMoDFrRnatFQl7YLSYoHZ774ekmIlA';
 const root = path.resolve('backend/presence');
 const release = process.argv.includes('--release');
-const credentials = JSON.parse(await fs.readFile(path.join(os.homedir(), '.clasprc.json'), 'utf8'));
-const token = credentials.tokens?.default?.access_token;
-if (!token) throw new Error('Renove o login do clasp.');
+const token = await googleAccessToken();
 const json = async (url, method = 'GET', body) => {
   const response = await fetch('https://script.googleapis.com/v1/projects/' + projectId + url, {
     method, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
@@ -51,9 +49,11 @@ const version = await json('/versions', 'POST', { description: 'Gestão de celul
 try {
   await json('/deployments/' + deploymentId, 'PUT', { deploymentConfig: { ...previous.deploymentConfig, versionNumber: version.versionNumber, description: 'Gestão de celulares e alertas · '+new Date().toISOString().slice(0,10) } });
   const base = 'https://script.google.com/macros/s/' + deploymentId + '/exec';
-  const response = await fetch(base, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify({ _action: 'phones.list', credential: '' }) });
-  const data = await response.json();
-  if (data.ok !== false || data.error?.code !== 'AUTH_REQUIRED') throw new Error('O conector não confirmou a exigência de autenticação.');
+  for (const action of ['phones.list','phones.location']) {
+    const response = await fetch(base, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify({ _action: action, credential: '' }) });
+    const data = await response.json();
+    if (data.ok !== false || data.error?.code !== 'AUTH_REQUIRED') throw new Error('O conector não confirmou a exigência de autenticação em '+action+'.');
+  }
   const report = { version: version.versionNumber, previousVersion: previous.deploymentConfig.versionNumber, deploymentId, bundleHash: summary.bundleHash, authRequired: true, realDeviceWrites: 0 };
   await fs.writeFile('local/presence-remote/release-backup/result.json', JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report));
