@@ -1,6 +1,6 @@
 # IAgo — piloto, liberação por base e consumo
 
-Implementação local de 22/12/2026. Sem publicação, sem habilitar NCs reais e sem chamadas pagas durante os testes.
+Publicação autorizada em 22/12/2026. Interface `2026.12.22.10` e conector de celulares versão 37, preservando a URL existente. Nenhuma base foi habilitada e os testes não fizeram chamadas pagas.
 
 ## Comportamento entregue no código
 
@@ -21,6 +21,8 @@ Implementação local de 22/12/2026. Sem publicação, sem habilitar NCs reais e
 - Capturas inspecionadas: `output/playwright/iago-controles-desktop.png` e `output/playwright/iago-controles-mobile.png`.
 - Pacote público gerado com 59 arquivos, sem código do servidor ou runtime de demonstração; sintaxe, referências, identificadores HTML e manifests conferidos.
 - Ensaio `node local/deploy-presence.mjs` concluído com `release:false`, partindo da versão remota 36. Nenhuma publicação foi efetuada e nenhuma base foi habilitada.
+- Publicação do servidor com `node local/deploy-presence.mjs --release --expect-nc-off`: versão 37, autenticação exigida inclusive em `agent.base.settings`, orçamento de US$43 e `iagoNcEnabledBaseCount:0`, sem movimentar aparelhos reais. Backup e resultado ficam no diretório ignorado `local/presence-remote/release-backup/` do checkout de publicação.
+- Checkout isolado para esta publicação: `output/iago-publish-2026-12-22`. A base remota da versão 36 foi preservada; alterações de celulares em andamento no checkout principal não entraram no pacote.
 
 ## Limites do piloto
 
