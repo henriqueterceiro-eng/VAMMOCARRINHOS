@@ -46,7 +46,7 @@ await fs.mkdir('local/presence-remote/release-backup', { recursive: true });
 await fs.writeFile('local/presence-remote/release-backup/content.json', JSON.stringify(remote));
 await fs.writeFile('local/presence-remote/release-backup/deployment.json', JSON.stringify(previous));
 await json('/content', 'PUT', { files });
-const version = await json('/versions', 'POST', { description: 'IAgo: controle de NCs e consumo por base; orçamento compartilhado de US$43/mês; NCs desligadas por padrão' });
+const version = await json('/versions', 'POST', { description: 'Celulares: a devolução recebida renomeia o aparelho para Reserva <base> <n>; IAgo sem mudança' });
 try {
   await json('/deployments/' + deploymentId, 'PUT', { deploymentConfig: { ...previous.deploymentConfig, versionNumber: version.versionNumber, description: 'Gestão de celulares e alertas · '+new Date().toISOString().slice(0,10) } });
   const base = 'https://script.google.com/macros/s/' + deploymentId + '/exec';

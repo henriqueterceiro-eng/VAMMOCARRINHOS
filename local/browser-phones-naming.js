@@ -31,6 +31,14 @@ async (page) => {
   await page.waitForFunction(()=>VammoPhones.data().devices.find(d=>d.deviceId==='2').ownerEmail==='pessoa.demo@vammo.com');
   s=await stats();check('actual handover assigns and renames the spare while preserving unique registration names',s.writes===1&&s.renames===2&&s.devices.find(d=>d.deviceId==='2').number==='Pessoa Demo - 2');
   await page.screenshot({path:'output/playwright/celulares-nome-confirmado.png'});
+  await card('1').getByRole('button',{name:'Alterar responsável',exact:true}).click();
+  check('receiving a return announces the stock name before confirming',(await page.locator('#phone-transfer-kind option[value="release"]').textContent()).includes('vai ao estoque como Reserva'));
+  await page.locator('#phone-transfer-kind').selectOption('release');await page.locator('#phone-transfer-reason').fill('Devolução recebida na base');await page.locator('#phone-receipt').check();
+  await page.getByRole('button',{name:'Confirmar alteração',exact:true}).click();
+  await page.waitForFunction(()=>document.querySelector('#phones-message').textContent.includes('disponível como Reserva Mooca 1'));
+  s=await stats();check('a received return renames the phone to the next stock name of its base',s.renames===3&&s.devices.find(d=>d.deviceId==='1').number==='Reserva Mooca 1'&&s.devices.find(d=>d.deviceId==='1').ownerEmail==='');
+  check('the card shows the stock name instead of the previous person',(await card('1').textContent()).includes('Reserva Mooca 1'));
+  await page.screenshot({path:'output/playwright/celulares-devolucao-reserva.png'});
   check('the naming flow produces no JavaScript errors',errors.length===0);
   return {passed:results.length,results,errors,productionWrites:0};
 }

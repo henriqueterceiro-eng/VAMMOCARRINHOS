@@ -78,7 +78,7 @@ async (page) => {
   check('after the wipe the phone waits for reactivation and tests',(await dialog.locator('.pl-situation').textContent()).includes('Aguardando configuração/testes')&&(await dialog.textContent()).includes('Reset de fábrica confirmado'));
   await dialog.getByRole('button',{name:'QR para reativar no Headwind',exact:true}).click();
   const reQr=dialog.locator('.phone-qr img');await reQr.waitFor();
-  check('the reactivation QR uses the same registration name',(await reQr.getAttribute('alt'))==='QR de ativação do celular Quebrado teste'&&(await reQr.getAttribute('src')).startsWith('data:image/png;base64,')&&(await dialog.textContent()).includes('no mesmo cadastro de antes'));
+  check('the reactivation QR uses the stock name the phone received when it was collected',/^QR de ativação do celular Reserva Mooca \d+$/.test(await reQr.getAttribute('alt'))&&(await reQr.getAttribute('src')).startsWith('data:image/png;base64,')&&(await dialog.textContent()).includes('no mesmo cadastro de antes'));
   check('the QR warns it is for one phone only',(await dialog.textContent()).includes('Use este QR em um único celular'));
   await realQr('#phones-lifecycle-dialog .phone-qr img');await page.screenshot({path:'output/playwright/celulares-qr-reativar.png'});
   await dialog.getByRole('button',{name:'Configurar, testar e liberar',exact:true}).click();
@@ -100,7 +100,7 @@ async (page) => {
   await enroll.getByRole('button',{name:'Criar cadastro e gerar QR',exact:true}).click();
   const newQr=enroll.locator('.phone-qr img');await newQr.waitFor();
   s=await stats();
-  check('a new registration is created once, named for the base stock',(await enroll.locator('h2').textContent())==='Celular cadastrado: Reserva Mooca 1'&&s.mdmCreates===1&&(await newQr.getAttribute('src')).startsWith('data:image/png;base64,'));
+  check('a new registration is created once, with the next free stock name of the base (the collected phone already holds Reserva Mooca 1)',(await enroll.locator('h2').textContent())==='Celular cadastrado: Reserva Mooca 2'&&s.devices.find(d=>d.deviceId==='1').number==='Reserva Mooca 1'&&s.mdmCreates===1&&(await newQr.getAttribute('src')).startsWith('data:image/png;base64,'));
   await realQr('#phones-dialog .phone-qr img');await page.screenshot({path:'output/playwright/celulares-cadastro-qr.png'});
   await enroll.getByRole('button',{name:'Cadastrar outro celular',exact:true}).click();
   await enroll.locator('#phones-enroll-config').waitFor();
@@ -112,10 +112,10 @@ async (page) => {
   await enroll.getByRole('button',{name:'Criar cadastro e gerar QR',exact:true}).click();
   await newQr.waitFor();
   s=await stats();
-  check('the retry confirms the same registration instead of creating another',(await enroll.locator('h2').textContent())==='Celular cadastrado: Reserva Mooca 2'&&s.mdmCreates===2);
+  check('the retry confirms the same registration instead of creating another',(await enroll.locator('h2').textContent())==='Celular cadastrado: Reserva Mooca 3'&&s.mdmCreates===2);
   await enroll.getByRole('button',{name:'Fechar cadastro'}).click();
   await page.waitForFunction(()=>[...document.querySelectorAll('.phone-card h2')].some(node=>node.textContent==='Celular 102'));
-  check('the new registrations appear in the list as available stock',(await card('101').textContent()).includes('Reserva Mooca 1')&&(await card('101').textContent()).includes('Disponível'));
+  check('the new registrations appear in the list as available stock',(await card('101').textContent()).includes('Reserva Mooca 2')&&(await card('101').textContent()).includes('Disponível'));
 
   // 5. Manual collection when the register does not show the dismissal, and register warnings.
   await page.request.post(mock+'/reset',{data:{naming:true}});await control({asRole:'leader'});await refresh();

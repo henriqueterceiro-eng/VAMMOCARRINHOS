@@ -29,19 +29,8 @@ var PhonesOffboarding = (function () {
     var text = canonical(name);
     return bases.find(function (base) { return text.indexOf(canonical(base)) >= 0 || base === 'SBC' && text === 'mecanicos - sao bernardo'; }) || '';
   }
-  // New registrations are named "Reserva <base> <n>"; delivery renames them to the person.
-  function nextNumber(base, devices) {
-    var prefix = ('Reserva ' + base + ' ').toLowerCase(), taken = {}, highest = 0;
-    (devices || []).forEach(function (device) {
-      [device.number, device.oldNumber].forEach(function (value) {
-        value = String(value || '').trim().toLowerCase(); if (!value) return; taken[value] = true;
-        if (value.indexOf(prefix) === 0 && /^\d+$/.test(value.slice(prefix.length))) highest = Math.max(highest, Number(value.slice(prefix.length)));
-      });
-    });
-    var next = highest + 1;
-    while (taken[(prefix + next)]) next++;
-    return 'Reserva ' + base + ' ' + next;
-  }
+  // New registrations use the same stock name as a received return; delivery renames them to the person.
+  function nextNumber(base, devices) { return PhonesDomain.reserveName(base, devices); }
   function options(actor, ports) {
     if (!actor.central) fail('FORBIDDEN', 'Somente a gestão central cadastra celulares no Headwind.');
     return ports.configurations().map(function (config) { return { id: config.id, name: config.name, base: baseOfConfig(config.name, ports.bases), activation: !!config.qrKey }; });

@@ -71,6 +71,7 @@ O painel mostra as contagens por base de avariados, em conserto, aguardando conf
 
 - **Cancelar recolhimento** (gestão central, com nota): para o caso de desligamento registrado por engano. O celular volta ao estoque, sem responsável; a pessoa precisa receber de novo pela atribuição comum.
 - Recolhimento por desligamento não tem substituto: reservar e entregar substituto ficam fora desse caso.
+- **Nome no estoque:** toda devolução recebida (comum, recolhimento de desligado, recebimento da avaria, retorno de conserto) troca o nome do aparelho no Headwind para **Reserva <base> <n>**, sem acento (ex.: Reserva Sao Mateus 1). O nome do colaborador só volta a aparecer na próxima entrega. O nome nunca se repete: é a próxima numeração livre da base, pulando nomes atuais e anteriores de outros cadastros. No aparelho, o nome muda quando o Headwind sincroniza.
 
 **Cadastro de celular novo com QR (gestão central).** Botão **Cadastrar celular (QR)** no topo de Gestão de celulares: escolher a base e a configuração do Headwind (só aparecem as que têm QR de ativação). O app cria o cadastro no Headwind com o nome **Reserva <base> <n>**, sem repetir nome atual ou anterior, e mostra o QR com os passos. Na entrega, o nome passa a ser o da pessoa, como já acontece hoje. Se a resposta do Headwind se perder, tocar em Gerar QR de novo confere o mesmo cadastro, sem duplicar.
 

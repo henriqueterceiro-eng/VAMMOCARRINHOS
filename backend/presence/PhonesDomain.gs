@@ -16,6 +16,27 @@ var PhonesDomain = (function () {
     if(raw.oldNumber&&raw.number!==target)fail('NAME_SYNC_PENDING','O celular ainda precisa sincronizar a troca anterior de nome. Conecte-o e atualize o Headwind antes de renomear novamente.');
     return target;
   }
+  /* A phone that leaves a person goes to stock as "Reserva <base> <n>", without accents (the name
+   * travels in the address the phone uses to reach Headwind). Never a person's name in stock and
+   * never a name that another registration uses now or used before, in any capitalisation. */
+  function plain(value) { return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim(); }
+  function stockPrefix(base) { return 'Reserva ' + plain(base) + ' '; }
+  function isStockName(number, base) {
+    var prefix = stockPrefix(base).toLowerCase(), value = plain(number).toLowerCase();
+    return value.indexOf(prefix) === 0 && /^\d+$/.test(value.slice(prefix.length));
+  }
+  function reserveName(base, devices) {
+    var prefix = stockPrefix(base), lower = prefix.toLowerCase(), taken = {}, highest = 0;
+    (devices || []).forEach(function (device) {
+      [device.number, device.oldNumber].forEach(function (value) {
+        value = plain(value).toLowerCase(); if (!value) return; taken[value] = true;
+        if (value.indexOf(lower) === 0 && /^\d+$/.test(value.slice(lower.length))) highest = Math.max(highest, Number(value.slice(lower.length)));
+      });
+    });
+    var next = highest + 1;
+    while (taken[lower + next]) next++;
+    return prefix + next;
+  }
   function owner(description) {
     var matches = String(description || '').match(/[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@vammo\.com\b/gi) || [];
     var unique = matches.map(email).filter(function (e, i, a) { return a.indexOf(e) === i; });
@@ -134,7 +155,14 @@ var PhonesDomain = (function () {
           if (request.kind === 'return') request.toEmail = device.ownerEmail;
           if (request.kind === 'return' && !device.ownerEmail) fail('INVALID_ACTION', 'Este aparelho não tem responsável para solicitar a devolução.');
           var status = request.kind === 'syncName' ? device.responsibilityStatus : request.kind === 'return' ? 'awaiting_return' : request.kind === 'release' ? 'available' : 'assigned';
-          var automaticName=!!ports.gateway.rename&&['assign','syncName'].includes(request.kind),numberAfter=automaticName?numberFor(raw,request.toEmail,ports.gateway.list()):raw.number;
+          var rename=null;
+          if(ports.gateway.rename){
+            if(['assign','syncName'].includes(request.kind))rename=numberFor(raw,request.toEmail,ports.gateway.list());
+            // Return received: stock name of the base. A rename still waiting for the phone to sync
+            // never blocks the physical return; the name then changes at the next delivery.
+            else if(request.kind==='release'&&!raw.oldNumber&&!isStockName(raw.number,request.toBase))rename=reserveName(request.toBase,ports.gateway.list());
+          }
+          var automaticName=rename!==null,numberAfter=automaticName?rename:raw.number;
           if (device.ownerEmail === request.toEmail && device.base === request.toBase && device.responsibilityStatus === status && device.syncStatus === 'confirmed' && numberAfter===raw.number) fail('NO_CHANGE', 'O aparelho já está com este responsável, nome e situação.');
           existing = {
             id: input.operationId, hash: hash, actorSub: actor.sub, actorEmail: actor.email,
@@ -194,6 +222,6 @@ var PhonesDomain = (function () {
     }
     return { list: list, history: history, transfer: transfer, reconcile: reconcile, scopeDevice: scopeDevice };
   }
-  return { create: create, owner: owner, canSee: canSee, view: view, fail: fail, nameFromEmail:nameFromEmail,numberFor:numberFor,
+  return { create: create, owner: owner, canSee: canSee, view: view, fail: fail, nameFromEmail:nameFromEmail,numberFor:numberFor,reserveName:reserveName,isStockName:isStockName,
     approverRole: approverRole, approverEntry: approverEntry, approvalScope: approvalScope, canApprove: canApprove };
 })();
