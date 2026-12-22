@@ -30,7 +30,7 @@ var PhonesLifecycle = (function () {
   function guard(state, deviceId, permittedId) {
     var asset = assetFor(state, deviceId), pending = pendingFor(state, deviceId, asset && asset.id);
     if (pending && pending.id !== permittedId) fail('LIFECYCLE_PENDING', 'Há uma etapa de avaria ou substituição em conferência. Abra Avaria e conserto para retomá-la.');
-    if (asset && (asset.deviceId !== String(deviceId) || asset.status !== 'normal') && (!permittedId || !pending || pending.id !== permittedId)) fail('DEVICE_UNAVAILABLE', 'Este aparelho está reservado, avariado ou em conserto. Use Avaria e conserto.');
+    if (asset && (asset.deviceId !== String(deviceId) || asset.status !== 'normal') && (!permittedId || !pending || pending.id !== permittedId)) fail('DEVICE_UNAVAILABLE', 'Este aparelho está reservado, avariado, recolhido ou em conserto. Use Avaria e conserto.');
   }
   function create(ports) {
     function allDevices() { return ports.devices(); }
@@ -68,6 +68,22 @@ var PhonesLifecycle = (function () {
         // A base coordinator or manager reporting the damage approves it in the same step.
         if(PhonesDomain.canApprove(actor,base)){incident.approval='approved';incident.approvedAt=at;incident.approvedBy=actor.email;incident.approvalNote='Aprovada no registro.';}
         asset.base=base;asset.status='damaged';asset.caseId=incident.id;asset.custody=selected.ownerEmail?'employee':'base';asset.lastOwner=selected.ownerEmail||'';
+      } else if (cmd.kind === 'collect') {
+        // Offboarding: the base leader (or central management) takes the phone back from a person who left.
+        selected=fresh(actor,cmd.deviceId);validateDevice(cmd,selected);
+        var collectBase=selected.base;
+        if (!selected.ownerEmail) fail('INVALID_STATE','Este aparelho não está com nenhum colaborador.');
+        if (!ports.bases.includes(collectBase)||!PhonesDomain.canSee(actor,collectBase)) fail('INVALID_BASE','Este aparelho não pertence à sua base.');
+        asset=identity(state,selected,collectBase);guard(state,selected.deviceId);
+        if (asset.status!=='normal') fail('INVALID_STATE','Este aparelho já tem uma avaria, reserva ou recolhimento em andamento.');
+        physical(cmd);
+        var terminatedAt=ports.terminated?String(ports.terminated(selected.ownerEmail)||''):'';
+        // Without the register confirming the dismissal, the leader must say why.
+        var collectNote=terminatedAt?optionalNote(cmd.note):note(cmd.note);
+        incident={id:'DS-'+cmd.operationId,type:'offboarding',assetId:asset.id,base:collectBase,originOwner:selected.ownerEmail,terminatedAt:terminatedAt,source:terminatedAt?'register':'manual',note:collectNote||'Colaborador desligado em '+terminatedAt+' (cadastro da manutenção).',reportedAt:at,reportedBy:actor.email,status:'open',replacementId:'',replacementStatus:'none'};
+        if(actor.central){incident.receivedAt=at;incident.receivedBy=actor.email;}
+        transfers.push(transferRequest(selected,'release','',collectBase,('Recolhido por desligamento: '+incident.note).slice(0,500),'life-'+cmd.operationId+'-0'));
+        asset.base=collectBase;asset.status='offboarding';asset.caseId=incident.id;asset.custody=actor.central?'central':'base';asset.lastOwner=selected.ownerEmail;
       } else {
         asset=state.assets[String(cmd.assetId||'')];
         if (!asset || !visible(actor,asset)) fail('NOT_FOUND','Patrimônio fora do seu acesso.');
@@ -84,14 +100,16 @@ var PhonesLifecycle = (function () {
         central(actor);
         if(awaitingApproval(incident))fail('APPROVAL_REQUIRED','Aguarde a aprovação do coordenador da base ou da gerência antes desta etapa.');
         if (cmd.kind === 'receive') {
-          physical(cmd);if(asset.status!=='damaged'||incident.receivedAt)fail('INVALID_STATE','O recebimento da avaria já foi registrado ou não está disponível.');
+          var receivable=asset.status==='damaged'||asset.status==='offboarding'&&incident.type==='offboarding';
+          physical(cmd);if(!receivable||incident.receivedAt)fail('INVALID_STATE','O recebimento deste aparelho já foi registrado ou não está disponível.');
           var present=allDevices().find(function(device){return device.deviceId===asset.deviceId;});
           if(present){selected=fresh(actor,asset.deviceId);identity(state,selected,asset.base);if(selected.syncStatus!=='confirmed')fail('DEVICE_REQUIRES_REVIEW','Confira a divergência do cadastro antes do recebimento.');
             if(selected.ownerEmail)transfers.push(transferRequest(selected,'release','',asset.base,'Recebimento por avaria: '+incident.note,'life-'+cmd.operationId+'-0'));
           }
           asset.custody='central';incident.receivedAt=at;incident.receivedBy=actor.email;
         } else if (cmd.kind === 'reserve') {
-          physical(cmd);if(!incident.receivedAt||incident.replacementStatus!=='none'||incident.status!=='open')fail('INVALID_STATE','Receba o avariado e confira se já há substituto antes de reservar.');
+          physical(cmd);if(incident.type==='offboarding')fail('INVALID_STATE','Recolhimento por desligamento não tem substituto. Entregue um celular disponível pela troca de responsável.');
+          if(!incident.receivedAt||incident.replacementStatus!=='none'||incident.status!=='open')fail('INVALID_STATE','Receba o avariado e confira se já há substituto antes de reservar.');
           selected=fresh(actor,cmd.replacementDeviceId);validateDevice({expectedDeviceVersion:cmd.replacementVersion,expectedSerial:cmd.replacementSerial,expectedOwnerEmail:''},selected);
           if(selected.ownerEmail||selected.deviceId===asset.deviceId)fail('INVALID_REPLACEMENT','Escolha outro aparelho sem responsável e confirme sua custódia física.');
           guard(state,selected.deviceId);
@@ -117,7 +135,7 @@ var PhonesLifecycle = (function () {
           if(pendingFor(state,replacement.deviceId,replacement.id))fail('LIFECYCLE_PENDING','Confira a entrega pendente antes de cancelar.');
           incident.cancelReason=note(cmd.note);replacement.status='normal';replacement.custody='central';replacement.reservedCaseId='';replacement.version++;assets.push(replacement);incident.replacementStatus='none';incident.replacementId='';
         } else if (cmd.kind === 'sendRepair') {
-          physical(cmd);if(!incident.receivedAt||!['damaged','configuring'].includes(asset.status))fail('INVALID_STATE','Receba o aparelho avariado antes de enviar ao conserto.');
+          physical(cmd);if(!incident.receivedAt||!['damaged','configuring','offboarding'].includes(asset.status))fail('INVALID_STATE','Receba o aparelho na gestão central antes de enviar ao conserto.');
           incident.provider=note(cmd.provider);incident.repairNote=note(cmd.note);incident.sentAt=at;asset.status='repair';asset.custody='repair';
         } else if (cmd.kind === 'receiveRepair') {
           physical(cmd);if(asset.status!=='repair')fail('INVALID_STATE','Este aparelho não está em conserto.');
@@ -136,8 +154,16 @@ var PhonesLifecycle = (function () {
           asset.deviceId=selected.deviceId;asset.number=selected.number;asset.serial=asset.serial||selected.serial||'';asset.imei=asset.imei||selected.imei||'';asset.status='normal';asset.custody='central';
           incident.status='closed';incident.closedAt=at;incident.testNote=note(cmd.note);incident.closedBy=actor.email;
         } else if (cmd.kind === 'retire') {
-          physical(cmd);if(!incident.receivedAt||!['damaged','configuring'].includes(asset.status)||incident.replacementStatus==='reserved')fail('INVALID_STATE','Receba o aparelho e confira a reserva antes da baixa definitiva.');
+          physical(cmd);if(!incident.receivedAt||!['damaged','configuring','offboarding'].includes(asset.status)||incident.replacementStatus==='reserved')fail('INVALID_STATE','Receba o aparelho e confira a reserva antes da baixa definitiva.');
           incident.retireReason=note(cmd.note);incident.status='retired';incident.closedAt=at;asset.status='retired';asset.custody='retired';
+        } else if (cmd.kind === 'wipe') {
+          // The factory reset is done by hand; the remote wipe is not available in this Headwind.
+          physical(cmd);if(incident.type!=='offboarding'||asset.status!=='offboarding'||!incident.receivedAt)fail('INVALID_STATE','Receba na gestão central o aparelho recolhido antes de zerar.');
+          if(cmd.accountChecked!==true)fail('ACCOUNT_CHECK','Confirme que não havia conta Google no aparelho antes do reset.');
+          incident.wipedAt=at;incident.wipedBy=actor.email;incident.wipeNote=optionalNote(cmd.note);asset.status='configuring';asset.custody='central';
+        } else if (cmd.kind === 'cancelOffboarding') {
+          if(incident.type!=='offboarding'||asset.status!=='offboarding')fail('INVALID_STATE','Não há recolhimento por desligamento para cancelar.');
+          incident.cancelReason=note(cmd.note);incident.status='canceled';incident.closedAt=at;incident.closedBy=actor.email;asset.status='normal';asset.custody=incident.receivedAt?'central':'base';
         } else fail('INVALID_ACTION','Etapa de avaria desconhecida.');
         }
       }

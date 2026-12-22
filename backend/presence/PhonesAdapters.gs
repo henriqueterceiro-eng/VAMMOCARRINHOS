@@ -96,6 +96,7 @@ function phonesHeadwindRequest_(path, method, payload) {
   var data;
   try { data = JSON.parse(response.getContentText()); } catch (_) { PhonesDomain.fail('MDM_UNAVAILABLE', 'O Headwind enviou uma resposta incompleta.'); }
   if (data.status === 'ERROR' || data.status === 'FAILURE' || data.ok === false) {
+    if (String(data.message || '') === 'error.duplicate.device') PhonesDomain.fail('MDM_NAME_CONFLICT', 'Já existe um celular com este nome no Headwind. Confira os cadastros.');
     var permission = /permission|denied|unauthoriz|forbidden/i.test(String(data.message || data.error || ''));
     PhonesDomain.fail(permission ? 'MDM_PERMISSION_DENIED' : 'MDM_UNAVAILABLE', permission ? 'O Headwind não autorizou a atualização do responsável.' : 'O Headwind não confirmou a operação.');
   }

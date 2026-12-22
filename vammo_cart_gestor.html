@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="vammo-release" content="2026.12.22.6">
+  <meta name="vammo-release" content="2026.12.22.7">
   <title>VAMMO · Gestor de Carrinhos</title>
   <link href="assets/fonts/fonts.css?v=95ef98bf3df8" rel="stylesheet">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
@@ -26,7 +26,7 @@
 <link rel="stylesheet" href="assets/css/operations.css?v=cd54b37935cd">
 <link rel="stylesheet" href="assets/css/carts.css?v=7bf2fd87a368">
 <link rel="stylesheet" href="assets/css/nc-workflow.css?v=7c03368b6687">
-<link rel="stylesheet" href="assets/css/phones-lifecycle.css?v=97337e6e7f98">
+<link rel="stylesheet" href="assets/css/phones-lifecycle.css?v=634a7331761c">
 </head>
 <body class="app-gestor">
 <a class="skip-link" href="#main-content">Ir para o conteúdo</a>
@@ -112,7 +112,7 @@
       </div>
     </nav>
     <div class="sidebar-footer">
-      <div class="version">Vammo Carrinhos · 22.12.26.6</div>
+      <div class="version">Vammo Carrinhos · 22.12.26.7</div>
       <div id="total-records-footer" style="margin-top:4px;">–</div>
     </div>
   </div>
@@ -371,14 +371,14 @@
       </section>
 
       <section class="panel" id="panel-frota" aria-label="Gestão de celulares">
-        <header class="phones-header"><div><h1>Gestão de celulares</h1><p>Responsáveis, avarias, substituições e retorno de conserto.</p></div><button type="button" class="btn-primary" id="phones-refresh" onclick="VammoPhones.refresh()">Atualizar celulares</button></header>
+        <header class="phones-header"><div><h1>Gestão de celulares</h1><p>Responsáveis, avarias, substituições, recolhimento de desligados e retorno de conserto.</p></div><div class="phones-header-actions"><button type="button" class="phones-secondary" id="phones-enroll" data-phone-enroll hidden>Cadastrar celular (QR)</button><button type="button" class="btn-primary" id="phones-refresh" onclick="VammoPhones.refresh()">Atualizar celulares</button></div></header>
         <div id="phones-message" class="phones-message" role="status" hidden></div>
         <section id="phones-auth" class="phones-auth" hidden><h2>Confirme sua conta</h2><p>Use a mesma conta Vammo para consultar os celulares e registrar entregas.</p><div id="phones-google-button"></div></section>
         <div id="phones-content" hidden>
-          <div class="phones-toolbar"><label>Buscar aparelho ou responsável<input id="phones-search" type="search" placeholder="Nome, e-mail, patrimônio, serial ou IMEI" oninput="VammoPhones.render()"></label><label>Equipe<select id="phones-base" onchange="VammoPhones.changeBase()"></select></label><label>Situação<select id="phones-filter" onchange="VammoPhones.render()"><option value="">Todas as situações</option><option value="assigned">Com responsável</option><option value="awaiting_return">Aguardando devolução</option><option value="available">Disponíveis</option><option value="unassigned">Sem responsável</option><option value="life:damaged">Avariados</option><option value="life:approval">Avaria aguardando aprovação</option><option value="life:awaiting_repair">Aguardando conserto (aprovados)</option><option value="life:repair">Em conserto</option><option value="life:configuring">Aguardando configuração/testes</option><option value="life:reserved">Reservados — aguardando entrega</option><option value="life:retired">Baixados</option><option value="offline">Sem conexão recente</option><option value="pending">Atualização em conferência</option></select></label><label>Defeito<select id="phones-defect" onchange="VammoPhones.render()"><option value="">Todos os defeitos</option><option value="screen">Tela/toque</option><option value="battery">Bateria/carga</option><option value="connector">Conector</option><option value="no_power">Não liga</option><option value="liquid">Líquido</option><option value="housing">Carcaça</option><option value="other">Outro</option></select></label></div>
+          <div class="phones-toolbar"><label>Buscar aparelho ou responsável<input id="phones-search" type="search" placeholder="Nome, e-mail, patrimônio, serial ou IMEI" oninput="VammoPhones.render()"></label><label>Equipe<select id="phones-base" onchange="VammoPhones.changeBase()"></select></label><label>Situação<select id="phones-filter" onchange="VammoPhones.render()"><option value="">Todas as situações</option><option value="assigned">Com responsável</option><option value="awaiting_return">Aguardando devolução</option><option value="available">Disponíveis</option><option value="unassigned">Sem responsável</option><option value="life:damaged">Avariados</option><option value="life:approval">Avaria aguardando aprovação</option><option value="life:awaiting_repair">Aguardando conserto (aprovados)</option><option value="life:repair">Em conserto</option><option value="life:collect">Desligados: celular a recolher</option><option value="life:offboarding">Recolhidos de desligados (aguardando reset)</option><option value="life:configuring">Aguardando configuração/testes</option><option value="life:reserved">Reservados — aguardando entrega</option><option value="life:retired">Baixados</option><option value="offline">Sem conexão recente</option><option value="pending">Atualização em conferência</option></select></label><label>Defeito<select id="phones-defect" onchange="VammoPhones.render()"><option value="">Todos os defeitos</option><option value="screen">Tela/toque</option><option value="battery">Bateria/carga</option><option value="connector">Conector</option><option value="no_power">Não liga</option><option value="liquid">Líquido</option><option value="housing">Carcaça</option><option value="other">Outro</option></select></label></div>
           <div class="phones-summary" id="phones-summary" aria-live="polite"></div>
           <p class="phones-summary" id="phones-lifecycle-summary" aria-live="polite" hidden></p>
-          <section id="phones-base-board" class="phones-board" aria-label="Celulares defeituosos por base" hidden></section>
+          <section id="phones-base-board" class="phones-board" aria-label="Celulares por base: avarias e desligamentos" hidden></section>
           <details id="phones-approvers" class="phones-approvers" hidden></details>
           <div class="phones-grid" id="phones-list"></div>
           <p id="phones-updated" class="phones-updated"></p>
@@ -909,8 +909,8 @@
 
 <script src="assets/js/domain.js?v=8147106ba940" defer></script>
 <script src="assets/js/interface.js?v=a183da6b76a1" defer></script>
-<script src="assets/js/phones.js?v=902e39965c85" defer></script>
-<script src="assets/js/phones-lifecycle.js?v=8d8577857a30" defer></script>
+<script src="assets/js/phones.js?v=698a2ccf8979" defer></script>
+<script src="assets/js/phones-lifecycle.js?v=06eb1cbf78c7" defer></script>
 <script src="assets/js/agent.js?v=6953b9c69c9d" defer></script>
 <script src="assets/js/carts-ui.js?v=42c4aea1648c" defer></script>
 <script src="assets/js/cart-3d.js?v=cd32ab857689" defer></script>

@@ -56,6 +56,27 @@ O painel mostra as contagens por base de avariados, em conserto, aguardando conf
 - Acesso: o coordenador cadastrado entra pelo link de supervisor da sua base; a gerência cadastrada entra pelo link central. O cadastro de aprovador concede acesso à gestão de celulares dessas bases.
 - Listas longas (substituto, destinatário, cadastro do Headwind, quem recebeu) têm caixa de busca: digitar parte do nome, e-mail, número ou serial filtra a lista, sem diferenciar acento; com um único resultado ele já fica selecionado.
 
+## Desligamento e cadastro com QR (22/12/2026)
+
+**Como o app sabe do desligamento.** O servidor lê `mechanics_r.employee.terminated_at` (cadastro da manutenção) pelo Metabase. Conta como desligado o e-mail @vammo.com cujas linhas todas têm data de desligamento real e já passada; quem foi recontratado tem uma linha aberta e fica fora. A consulta roda no máximo a cada 2 horas e a resposta fica guardada por 6 horas. Se o Metabase falhar, a tela continua com a última resposta, avisa que ela está desatualizada e mostra a idade; sem nenhuma resposta, avisa que os desligamentos não puderam ser consultados. A falha nunca aparece como "ninguém desligado". Depois de uma falha, o servidor espera 10 minutos antes de consultar de novo. A chave fica na propriedade `METABASE_API_KEY` do servidor.
+
+**Fluxo.**
+
+1. O celular de quem foi desligado aparece com o aviso **Colaborador desligado em DD/MM no cadastro da manutenção. Recolher o celular até DD/MM**. O prazo é de 48 horas; depois dele, o aviso fica vermelho e mostra os dias de atraso. O quadro por base ganhou a coluna de desligados a recolher, com quantos estão fora do prazo.
+2. **Recolher celular** (no cartão, ou em Avaria e conserto → Recolher celular de desligado): o líder da base ou a gestão central registra que o celular saiu da mão da pessoa. A nota é opcional quando o cadastro confirma o desligamento e obrigatória quando não confirma. O vínculo com a pessoa é encerrado na hora; o celular fica **Recolhido por desligamento**. Se quem recolhe é a gestão central, já conta como recebido na central.
+3. **Receber celular recolhido** (gestão central): confirma que o aparelho chegou à central.
+4. **Zerar celular** (gestão central): o reset é feito à mão no aparelho; o Headwind gratuito não zera remotamente. As configurações bloqueiam o reset pelo menu: liberar pelo painel de administrador do aparelho (toque longo no ícone de chave e senha da configuração) ou usar o modo recovery. A tela exige confirmar que não havia conta Google no aparelho (senão a proteção de fábrica trava o próximo uso). O celular vai para **Aguardando configuração/testes**.
+5. **QR para reativar no Headwind**: na etapa de configuração, gera o QR do mesmo cadastro, com o mesmo nome. O celular zerado lê o QR (tocar 6 vezes no mesmo ponto da tela de boas-vindas) e volta ao mesmo cadastro.
+6. **Configurar, testar e liberar** (etapa que já existia): devolve o celular ao estoque disponível.
+
+- **Cancelar recolhimento** (gestão central, com nota): para o caso de desligamento registrado por engano. O celular volta ao estoque, sem responsável; a pessoa precisa receber de novo pela atribuição comum.
+- Recolhimento por desligamento não tem substituto: reservar e entregar substituto ficam fora desse caso.
+
+**Cadastro de celular novo com QR (gestão central).** Botão **Cadastrar celular (QR)** no topo de Gestão de celulares: escolher a base e a configuração do Headwind (só aparecem as que têm QR de ativação). O app cria o cadastro no Headwind com o nome **Reserva <base> <n>**, sem repetir nome atual ou anterior, e mostra o QR com os passos. Na entrega, o nome passa a ser o da pessoa, como já acontece hoje. Se a resposta do Headwind se perder, tocar em Gerar QR de novo confere o mesmo cadastro, sem duplicar.
+
+- **Cada QR serve a um único celular.** O Headwind identifica o aparelho só pelo nome do cadastro: dois celulares lidos com o mesmo QR passam a brigar pelo mesmo cadastro.
+- Cadastro e QR de reativação ficam no histórico (`Celulares_Historico`), com autor, data e configuração.
+
 ## Regras da troca e do retorno
 
 - Supervisores registram e acompanham ocorrências de suas bases. A gestão central confirma recebimento, envio/retorno de assistência, substituição entre bases e liberação após testes.

@@ -4,8 +4,16 @@ const admin={sub:'central-1',email:'central.demo@vammo.com',central:true,bases:[
 function fixture(options={}){
   const ctx=vm.createContext({console,Date,Math,Number,JSON}),tables=new Map();let locked=false,locks=0,creates=0,mdmWrites=0,renameWrites=0,permissionDenied=false,loseReply=false,loseNameReply=false,failFinal=false;
   const raw=[{id:'1',number:'Quebrado teste',serial:'SERIAL-1',description:'pessoa.demo@vammo.com',base:'Mooca'}, {id:'2',number:'Reserva teste',serial:'SERIAL-2',description:'',base:''}];
-  for(const file of ['PhonesDomain','PhonesAdapters','PhonesLifecycle','PhonesApi','PhonesAuth'])vm.runInContext(fs.readFileSync('backend/presence/'+file+'.gs','utf8'),ctx);
+  for(const file of ['PhonesDomain','PhonesAdapters','PhonesLifecycle','PhonesApi','PhonesAuth','PhonesOffboarding'])vm.runInContext(fs.readFileSync('backend/presence/'+file+'.gs','utf8'),ctx);
   ctx.PHONES_BASES=admin.bases;ctx.LOC_CACHE_S=300;
+  // Maintenance register (Metabase) and Headwind registration are fictitious; the real API and lifecycle run.
+  let terminated=copy(options.terminated||{}),register={checkedAt:'2026-12-22T09:00:00.000Z',stale:false,error:''},mdmCreates=0,loseCreateReply=false;
+  ctx.phonesTerminated_=()=>({...register,map:copy(terminated)});ctx.phonesToday_=()=>'2026-12-22';
+  const configs=[{id:8,name:'Sem ativação',qrKey:''},{id:7,name:'Mecânicos - Mooca',qrKey:'qrmooca123'}];
+  ctx.phonesMdmConfigurations_=()=>copy(configs);ctx.phonesRawDevices_=()=>copy(raw);
+  ctx.phonesMdmFindByNumber_=number=>{const found=raw.find(d=>d.number.toLowerCase()===String(number).toLowerCase());return found?copy(found):null;};
+  ctx.phonesMdmCreate_=input=>{assert.ok(locked);if(raw.some(d=>d.number.toLowerCase()===input.number.toLowerCase()))ctx.PhonesDomain.fail('MDM_NAME_CONFLICT','Nome repetido');mdmCreates++;raw.push({id:String(100+mdmCreates),number:input.number,serial:'',description:'',base:'',configId:input.configurationId});if(loseCreateReply)throw new Error('Lost create reply');};
+  ctx.phonesMdmQr_=(key,number)=>'data:image/png;base64,'+Buffer.from(key+'|'+number).toString('base64');
   ctx.phonesHash_=value=>crypto.createHash('sha256').update(value).digest('hex');
   // The real phonesActor_ runs: only the Google check and the directory sheets are fictitious.
   const identities={admin:{sub:admin.sub,email:admin.email},leader:{sub:leader.sub,email:leader.email},coord:{sub:'coord-1',email:'coord.demo@vammo.com'},outsider:{sub:'out-1',email:'outsider.demo@vammo.com'}};
@@ -28,7 +36,8 @@ function fixture(options={}){
   function execute(command,token='admin'){return api('lifecycle.execute',{command:{...command,operationId:command.operationId||crypto.randomUUID()}},token);}
   function report(){const r=execute({kind:'report',deviceId:'1',expectedDeviceVersion:0,expectedSerial:'SERIAL-1',expectedOwnerEmail:'pessoa.demo@vammo.com',defect:'screen',note:'Tela quebrada de teste'});assert.ok(r.ok);return list().devices.find(d=>d.deviceId==='1');}
   function stage(kind,extra={}){const item=list().devices.find(d=>d.deviceId==='1');return execute({kind,assetId:item.lifecycle.id,expectedVersion:item.lifecycle.version,physicalConfirmed:true,...extra});}
-  return {ctx,tables,raw,people,api,list,execute,report,stage,locks:()=>locks,creates:()=>creates,writes:()=>mdmWrites,renames:()=>renameWrites,setNameReplyLoss:value=>loseNameReply=value,setPermission:value=>permissionDenied=value,loseReply:()=>loseReply=true,setReplyLoss:value=>loseReply=value,failFinal:()=>failFinal=true,fixFinal:()=>failFinal=false};
+  return {ctx,tables,raw,people,api,list,execute,report,stage,locks:()=>locks,creates:()=>creates,writes:()=>mdmWrites,renames:()=>renameWrites,setNameReplyLoss:value=>loseNameReply=value,setPermission:value=>permissionDenied=value,loseReply:()=>loseReply=true,setReplyLoss:value=>loseReply=value,failFinal:()=>failFinal=true,fixFinal:()=>failFinal=false,
+    setTerminated:value=>terminated=copy(value),setRegister:value=>Object.assign(register,value),mdmCreates:()=>mdmCreates,setCreateReplyLoss:value=>loseCreateReply=value};
 }
 module.exports={fixture};
 if(require.main===module){
@@ -65,5 +74,68 @@ test('only central management edits the register, and removals revoke access at 
   assert.equal(f.api('approvers.save',{role:'coordenador',base:'Mooca',email:'coord.demo@vammo.com',remove:true}).error.code,'NOT_FOUND');assert.equal(f.tables.get('Celulares_Aprovadores').length,1);});
 test('management registered by hand in the sheet sees and approves every base',f=>{f.tables.set('Celulares_Aprovadores',[['Gerência','','outsider.demo@vammo.com','planilha',''],['supervisor','Mooca','leader.demo@vammo.com','planilha','']]);const access=f.api('access',{},'outsider');assert.equal(access.actor.manager,true);assert.deepEqual(copy(access.actor.bases),['Mooca','SBC']);const item=leaderReport(f);assert.equal(f.execute({kind:'approve',assetId:item.lifecycle.id,expectedVersion:item.lifecycle.version},'outsider').confirmed,true);},{approvers:false});
 test('each team sees who approves its bases; central management sees the whole register',f=>{addCoordinator(f);f.api('approvers.save',{role:'coordenador',base:'SBC',email:'coord.sbc@vammo.com'});const mine=f.list('leader').approvers.map(a=>a.role+'|'+a.base+'|'+a.email).sort();assert.deepEqual(mine,['coordenador|Mooca|coord.demo@vammo.com','gerente||central.demo@vammo.com']);assert.equal(f.list().approvers.length,3);assert.equal(f.list('leader').approvers.find(a=>a.base==='Mooca').name,'Coord Demo');});
+// Offboarding: the maintenance register flags the phone; collect, receive, wipe and release run through the real dispatcher.
+const dismissed={'pessoa.demo@vammo.com':'2026-12-18'};
+const device1=f=>f.list().devices.find(d=>d.deviceId==='1');
+const collect=(f,token='leader',extra={})=>f.execute({kind:'collect',deviceId:'1',expectedDeviceVersion:0,expectedSerial:'SERIAL-1',expectedOwnerEmail:'pessoa.demo@vammo.com',physicalConfirmed:true,...extra},token);
+test('a dismissed owner is flagged in every team list with the 48-hour deadline and the age of the register',f=>{
+  const r=f.list(),item=r.devices.find(d=>d.deviceId==='1');assert.deepEqual(copy(item.offboarding),{terminatedAt:'2026-12-18',deadline:'2026-12-20',overdue:true,daysLate:2});
+  assert.equal(r.devices.find(d=>d.deviceId==='2').offboarding,undefined);assert.deepEqual(copy(r.offboarding),{checkedAt:'2026-12-22T09:00:00.000Z',stale:false,error:'',incomplete:false});
+  assert.equal(f.list('leader').devices.find(d=>d.deviceId==='1').offboarding.overdue,true);assert.equal(r.enrollment,true);assert.equal(f.list('leader').enrollment,false);
+  f.setTerminated({'pessoa.demo@vammo.com':'2026-12-21'});assert.deepEqual(copy(device1(f).offboarding),{terminatedAt:'2026-12-21',deadline:'2026-12-23',overdue:false,daysLate:0});
+  f.setRegister({stale:true,error:'HTTP 500'});const stale=f.list().offboarding;assert.equal(stale.stale,true);assert.equal(stale.error,'HTTP 500');assert.equal(f.writes(),0);},{terminated:dismissed});
+test('the leader collects the phone of a dismissed owner; central receives, wipes and releases it to the base stock',f=>{
+  assert.equal(collect(f).confirmed,true);let item=device1(f);
+  assert.equal(item.ownerEmail,'');assert.equal(item.lifecycle.status,'offboarding');assert.equal(item.lifecycle.custody,'base');assert.equal(item.offboarding,undefined);
+  assert.equal(item.lifecycle.incident.type,'offboarding');assert.equal(item.lifecycle.incident.source,'register');assert.equal(item.lifecycle.incident.terminatedAt,'2026-12-18');assert.equal(f.writes(),1);
+  const shortcut=f.api('transfer',{operationId:crypto.randomUUID(),deviceId:'1',expectedVersion:item.version,expectedOwnerEmail:'',expectedSerial:'SERIAL-1',kind:'assign',toEmail:'pessoa.demo@vammo.com',toBase:'Mooca',reason:'Atalho indevido',receiptConfirmed:true});
+  assert.equal(shortcut.error.code,'DEVICE_UNAVAILABLE');
+  assert.equal(f.stage('wipe',{accountChecked:true}).error.code,'INVALID_STATE');assert.equal(f.execute({kind:'receive',assetId:item.lifecycle.id,expectedVersion:item.lifecycle.version,physicalConfirmed:true},'leader').error.code,'FORBIDDEN');
+  assert.equal(f.stage('receive').confirmed,true);item=device1(f);assert.equal(item.lifecycle.custody,'central');assert.equal(f.writes(),1,'the phone already had no owner');
+  assert.equal(f.stage('reserve',{replacementDeviceId:'2',replacementVersion:0,replacementSerial:'SERIAL-2',toEmail:'pessoa.demo@vammo.com'}).error.code,'INVALID_STATE','no replacement for a dismissed person');
+  assert.equal(f.stage('wipe').error.code,'ACCOUNT_CHECK');assert.equal(f.stage('wipe',{accountChecked:true,note:'Reset de fábrica feito'}).confirmed,true);
+  item=device1(f);assert.equal(item.lifecycle.status,'configuring');assert.equal(item.lifecycle.incident.wipedBy,'central.demo@vammo.com');
+  assert.equal(f.stage('release',{testsConfirmed:true,note:'Reativado pelo QR e testado'}).confirmed,true);item=device1(f);
+  assert.equal(item.lifecycle.status,'normal');assert.equal(item.responsibilityStatus,'available');assert.equal(item.base,'Mooca');assert.equal(item.ownerEmail,'');assert.equal(item.offboarding,undefined);assert.equal(f.writes(),1);
+  const detail=f.api('lifecycle.detail',{assetId:item.lifecycle.id});assert.deepEqual(copy(detail.events.filter(e=>e.phase==='confirmed').map(e=>e.kind)),['collect','receive','wipe','release']);assert.equal(detail.incidents[0].status,'closed');},{terminated:dismissed});
+test('without the register confirming the dismissal, collecting needs a written reason',f=>{
+  assert.equal(device1(f).offboarding,undefined);assert.equal(collect(f).error.code,'INVALID_REASON');assert.equal(collect(f,'leader',{physicalConfirmed:false,note:'RH avisou hoje'}).error.code,'PHYSICAL_CONFIRMATION');assert.equal(f.writes(),0);
+  assert.equal(collect(f,'leader',{note:'RH avisou o desligamento hoje'}).confirmed,true);const incident=device1(f).lifecycle.incident;assert.equal(incident.source,'manual');assert.equal(incident.terminatedAt,'');assert.equal(incident.note,'RH avisou o desligamento hoje');});
+test('collecting is refused for phones without an owner, outside the base or already in a case',f=>{
+  assert.equal(f.execute({kind:'collect',deviceId:'2',expectedDeviceVersion:0,expectedSerial:'SERIAL-2',expectedOwnerEmail:'',physicalConfirmed:true,note:'Sem dono'},'admin').error.code,'INVALID_STATE');
+  f.report();assert.equal(collect(f).error.code,'DEVICE_UNAVAILABLE','a damage case already holds the phone');assert.equal(f.writes(),0);},{terminated:dismissed});
+test('another base cannot collect a phone it does not see',f=>{f.raw[0].base='SBC';const r=collect(f);assert.notEqual(r.ok,true);assert.ok(['FORBIDDEN','NOT_FOUND','INVALID_BASE'].includes(r.error.code),r.error.code);assert.equal(f.writes(),0);},{terminated:dismissed});
+test('central management collecting skips the receive step, and a mistaken collection can be cancelled',f=>{
+  assert.equal(collect(f,'admin').confirmed,true);let item=device1(f);assert.equal(item.lifecycle.custody,'central');assert.ok(item.lifecycle.incident.receivedAt);
+  assert.equal(f.stage('cancelOffboarding').error.code,'INVALID_REASON');assert.equal(f.execute({kind:'cancelOffboarding',assetId:item.lifecycle.id,expectedVersion:item.lifecycle.version,note:'Engano'},'leader').error.code,'FORBIDDEN');
+  assert.equal(f.stage('cancelOffboarding',{note:'Desligamento cancelado pelo RH'}).confirmed,true);item=device1(f);assert.equal(item.lifecycle.status,'normal');assert.equal(item.lifecycle.incident.status,'canceled');assert.equal(item.responsibilityStatus,'available');
+  assert.equal(item.offboarding,undefined,'the phone is back in stock, not with the person');assert.equal(f.stage('wipe',{accountChecked:true}).error.code,'INVALID_STATE');},{terminated:dismissed});
+// Registration of new phones and the activation QR (central management only).
+const enroll=(f,extra={},token='admin')=>f.api('enroll',{operationId:extra.operationId||crypto.randomUUID(),mode:'new',base:'Mooca',configurationId:7,...extra},token);
+test('unauthenticated or non-central enrolment fails before any Headwind write',f=>{for(const action of ['enroll','enroll.options'])assert.equal(f.api(action,{},'').error.code,'AUTH_REQUIRED');
+  assert.equal(f.api('enroll.options',{},'leader').error.code,'FORBIDDEN');assert.equal(enroll(f,{},'leader').error.code,'FORBIDDEN');assert.equal(f.mdmCreates(),0);assert.equal(f.creates(),0);});
+test('central management creates a stock registration with the activation QR, and retrying never duplicates it',f=>{
+  assert.deepEqual(copy(f.api('enroll.options').configurations),[{id:8,name:'Sem ativação',base:'',activation:false},{id:7,name:'Mecânicos - Mooca',base:'Mooca',activation:true}]);
+  assert.equal(enroll(f,{base:'Lugar nenhum'}).error.code,'INVALID_BASE');assert.equal(enroll(f,{configurationId:8}).error.code,'INVALID_CONFIGURATION');assert.equal(enroll(f,{configurationId:99}).error.code,'INVALID_CONFIGURATION');assert.equal(enroll(f,{operationId:'curto'}).error.code,'INVALID_OPERATION');
+  assert.equal(f.mdmCreates(),0);const id=crypto.randomUUID(),first=enroll(f,{operationId:id});assert.equal(first.ok,true,JSON.stringify(first));
+  assert.equal(first.enrolled.number,'Reserva Mooca 1');assert.equal(first.enrolled.deviceId,'101');assert.equal(Buffer.from(first.enrolled.qr.split(',')[1],'base64').toString(),'qrmooca123|Reserva Mooca 1');
+  const again=enroll(f,{operationId:id});assert.equal(again.enrolled.deviceId,'101');assert.equal(f.mdmCreates(),1);assert.equal(enroll(f,{operationId:id,base:'SBC'}).error.code,'OPERATION_CONFLICT');
+  const stock=f.list().devices.find(d=>d.deviceId==='101');assert.equal(stock.base,'Mooca');assert.equal(stock.responsibilityStatus,'available');assert.equal(stock.ownerEmail,'');
+  assert.equal(f.list('leader').devices.some(d=>d.deviceId==='101'),true,'the base sees its new stock phone');
+  assert.equal(enroll(f).enrolled.number,'Reserva Mooca 2');assert.equal(f.mdmCreates(),2);assert.equal(f.api('history',{deviceId:'101'}).history[0].kind,'enroll');});
+test('a lost Headwind reply is confirmed on retry without a second registration',f=>{const id=crypto.randomUUID();f.setCreateReplyLoss(true);assert.equal(enroll(f,{operationId:id}).error.code,'SERVICE_UNAVAILABLE');
+  f.setCreateReplyLoss(false);const retry=enroll(f,{operationId:id});assert.equal(retry.enrolled.deviceId,'101');assert.equal(f.mdmCreates(),1);assert.equal(f.list().devices.find(d=>d.deviceId==='101').responsibilityStatus,'available');});
+test('a registration someone already uses is never adopted as a new stock phone',f=>{f.raw.push({id:'55',number:'Reserva Mooca 1',oldNumber:'',serial:'',description:'',base:'',configId:7});
+  assert.equal(enroll(f).enrolled.number,'Reserva Mooca 2','free names only');
+  // The name shows up in the Headwind panel, with an owner, between the name check and the write.
+  const find=f.ctx.phonesMdmFindByNumber_;f.ctx.phonesMdmFindByNumber_=number=>({id:'56',number,description:'alguem.demo@vammo.com',configId:7});
+  assert.equal(enroll(f).error.code,'MDM_CONFLICT');f.ctx.phonesMdmFindByNumber_=number=>({id:'57',number,description:'',configId:3});
+  assert.equal(enroll(f).error.code,'MDM_CONFLICT','another configuration is not ours either');f.ctx.phonesMdmFindByNumber_=find;assert.equal(f.mdmCreates(),1);});
+test('the reactivation QR is offered only after the wipe, with the same registration name',f=>{f.raw[0].configId=7;
+  assert.equal(f.api('enroll',{operationId:crypto.randomUUID(),mode:'reenroll',deviceId:'1'}).error.code,'INVALID_STATE');
+  collect(f,'admin');assert.equal(f.api('enroll',{operationId:crypto.randomUUID(),mode:'reenroll',deviceId:'1'}).error.code,'INVALID_STATE','not before the wipe');
+  f.stage('wipe',{accountChecked:true});assert.equal(f.api('enroll',{operationId:crypto.randomUUID(),mode:'reenroll',deviceId:'1'},'leader').error.code,'FORBIDDEN');
+  const qr=f.api('enroll',{operationId:crypto.randomUUID(),mode:'reenroll',deviceId:'1'});assert.equal(qr.ok,true,JSON.stringify(qr));assert.equal(qr.enrolled.number,'Quebrado teste');
+  assert.equal(Buffer.from(qr.enrolled.qr.split(',')[1],'base64').toString(),'qrmooca123|Quebrado teste');assert.equal(f.mdmCreates(),0);assert.ok(f.api('history',{deviceId:'1'}).history.some(h=>h.kind==='reenroll'&&h.state==='confirmed'));},{terminated:dismissed});
 console.log(count+' lifecycle API, persistence, permissions and reentrant lock scenarios passed.');
 }

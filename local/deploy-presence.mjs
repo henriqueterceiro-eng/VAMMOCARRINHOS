@@ -45,11 +45,11 @@ await fs.mkdir('local/presence-remote/release-backup', { recursive: true });
 await fs.writeFile('local/presence-remote/release-backup/content.json', JSON.stringify(remote));
 await fs.writeFile('local/presence-remote/release-backup/deployment.json', JSON.stringify(previous));
 await json('/content', 'PUT', { files });
-const version = await json('/versions', 'POST', { description: 'Celulares: aprovação da avaria pelo coordenador ou gerência, cadastro de aprovadores e placar por base' });
+const version = await json('/versions', 'POST', { description: 'Celulares: desligamento automático (recolher, receber, zerar, reativar) e cadastro no Headwind com QR' });
 try {
   await json('/deployments/' + deploymentId, 'PUT', { deploymentConfig: { ...previous.deploymentConfig, versionNumber: version.versionNumber, description: 'Gestão de celulares e alertas · '+new Date().toISOString().slice(0,10) } });
   const base = 'https://script.google.com/macros/s/' + deploymentId + '/exec';
-  for (const action of ['phones.list','phones.access','phones.approvers.save','phones.location','phones.transfer','phones.reconcile','phones.lifecycle.detail','phones.lifecycle.execute','phones.lifecycle.reconcile','agent.settings','agent.cart','agent.cart.analyze','agent.cart.status']) {
+  for (const action of ['phones.list','phones.access','phones.approvers.save','phones.enroll','phones.enroll.options','phones.location','phones.transfer','phones.reconcile','phones.lifecycle.detail','phones.lifecycle.execute','phones.lifecycle.reconcile','agent.settings','agent.cart','agent.cart.analyze','agent.cart.status']) {
     const response = await fetch(base, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify({ _action: action, credential: '' }) });
     const data = await response.json();
     if (data.ok !== false || data.error?.code !== 'AUTH_REQUIRED') throw new Error('O conector não confirmou a exigência de autenticação em '+action+'.');
@@ -57,11 +57,13 @@ try {
   let health;
   for(let attempt=0;attempt<6;attempt++){
     try{health=await(await fetch(base+'?action=phones.health')).json();}catch(_){health=null;}
-    if(health?.ok===true&&health.lifecycle===true&&health.physicalInventory===true&&health.repairReturn===true&&health.automaticDeviceNames===true&&health.damageApproval===true)break;
+    if(health?.ok===true&&health.lifecycle===true&&health.physicalInventory===true&&health.repairReturn===true&&health.automaticDeviceNames===true&&health.damageApproval===true&&health.offboarding===true&&health.enrollment===true)break;
     if(attempt<5)await new Promise(resolve=>setTimeout(resolve,3000));
   }
-  if(health?.ok!==true||health.lifecycle!==true||health.physicalInventory!==true||health.repairReturn!==true||health.automaticDeviceNames!==true||health.damageApproval!==true)throw new Error('O conector não confirmou o inventário físico, o conserto, os nomes automáticos e a aprovação da avaria.');
-  const report = { version: version.versionNumber, previousVersion: previous.deploymentConfig.versionNumber, deploymentId, bundleHash: summary.bundleHash, authRequired: true, lifecycle:true,automaticDeviceNames:true,damageApproval:true,realDeviceWrites: 0 };
+  if(health?.ok!==true||health.lifecycle!==true||health.physicalInventory!==true||health.repairReturn!==true||health.automaticDeviceNames!==true||health.damageApproval!==true||health.offboarding!==true||health.enrollment!==true)throw new Error('O conector não confirmou o inventário físico, o conserto, os nomes automáticos, a aprovação da avaria, o desligamento e o cadastro com QR.');
+  // The dismissal list depends on the Metabase key in the script properties: report it, never hide it.
+  if(health.offboardingSource!=='ok')console.warn('Aviso: a consulta de desligamentos respondeu "'+health.offboardingSource+'". Confira a propriedade METABASE_API_KEY do conector.');
+  const report = { version: version.versionNumber, previousVersion: previous.deploymentConfig.versionNumber, deploymentId, bundleHash: summary.bundleHash, authRequired: true, lifecycle:true,automaticDeviceNames:true,damageApproval:true,offboarding:true,enrollment:true,offboardingSource:health.offboardingSource,realDeviceWrites: 0 };
   await fs.writeFile('local/presence-remote/release-backup/result.json', JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report));
 } catch (error) {

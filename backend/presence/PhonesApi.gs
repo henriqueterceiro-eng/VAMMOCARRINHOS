@@ -8,12 +8,21 @@ function phonesDispatch_(request) {
       retryFailed:function(operation){return !!permittedLifecycleId&&['MDM_PERMISSION_DENIED','MDM_UNSUPPORTED'].includes(operation.errorCode);} });
     if(typeof PhonesLifecycle!=='undefined')lifecycle=PhonesLifecycle.create({store:phonesLifecycleRepository_(),lock:repository.lock,hash:phonesHash_,bases:PHONES_BASES,now:function(){return new Date().toISOString();},people:function(){return directory.people;},
       devices:function(){return app.list({central:true,bases:PHONES_BASES});},fresh:function(user,id){return app.scopeDevice(user,id).device;},transferPending:repository.pendingForDevice,
+      terminated:function(email){return (phonesTerminated_().map||{})[String(email||'').toLowerCase()]||'';},
       transfer:function(user,input,lifeId){permittedLifecycleId=lifeId;try{return repository.operation(input.operationId)?app.reconcile(user,input.operationId):app.transfer(user,input);}finally{permittedLifecycleId='';}}});
     var action = request._action;
     if (action === 'phones.access') return { ok: true, actor: actor };
     if (action === 'phones.approvers.save') {
       var saved = phonesSaveApprover_(actor, request, repository.lock);
       return { ok: true, saved: saved, approvers: phonesVisibleApprovers_(actor, phonesDirectory_()) };
+    }
+    if (action === 'phones.enroll.options') return { ok: true, configurations: PhonesOffboarding.options(actor, { configurations: phonesMdmConfigurations_, bases: PHONES_BASES }), bases: PHONES_BASES };
+    if (action === 'phones.enroll') {
+      var enrolled = PhonesOffboarding.enroll(actor, request, { lock: repository.lock, repository: repository, bases: PHONES_BASES, now: function () { return new Date().toISOString(); },
+        configurations: phonesMdmConfigurations_, devices: function (fresh) { return phonesRawDevices_(fresh === true); }, findByNumber: phonesMdmFindByNumber_, create: phonesMdmCreate_, qr: phonesMdmQr_,
+        lifecycleItem: function (user, id) { if (!lifecycle) return null; return lifecycle.decorate(user, app.list({ central: true, bases: PHONES_BASES })).find(function (device) { return device.deviceId === id; }) || null; } });
+      gateway.invalidate();
+      return { ok: true, enrolled: enrolled };
     }
     var selectedBase = String(request.base || '');
     if (selectedBase && (!PhonesDomain.canSee(actor, selectedBase) || PHONES_BASES.indexOf(selectedBase) < 0)) PhonesDomain.fail('FORBIDDEN', 'Você não tem acesso a esta base.');
@@ -33,11 +42,19 @@ function phonesDispatch_(request) {
         var pending = repository.pendingForDevice(device.deviceId);
         if (pending && !device.lifecyclePending) device.pending = { id: pending.id, actorEmail: pending.actorEmail, canReconcile: actor.central || pending.actorSub === actor.sub };
       });
+      // Owners dismissed in the maintenance register: the phone must be collected within 48 hours.
+      var offboarding = lifecycle ? phonesTerminated_() : null, today = offboarding ? phonesToday_() : '';
+      if (offboarding) devices.forEach(function (device) {
+        var terminatedAt = device.ownerEmail && (offboarding.map || {})[device.ownerEmail];
+        if (terminatedAt && (!device.lifecycle || device.lifecycle.status === 'normal')) device.offboarding = PhonesOffboarding.flag(terminatedAt, today);
+      });
       var recipients = directory.people.filter(function (person) {
         return person.active && (actor.central || !person.base || actor.bases.indexOf(person.base) >= 0) && (!selectedBase || !person.base || person.base === selectedBase);
       }).map(function(person){return Object.assign({},person,{deviceName:PhonesDomain.nameFromEmail(person.email)});});
       return { ok: true, devices: devices, people: recipients, actor: actor, bases: actor.bases, approvers: phonesVisibleApprovers_(actor, directory),
-        automaticDeviceNames:typeof gateway.rename==='function',lifecycleEnabled:!!lifecycle,locationCacheSeconds: LOC_CACHE_S, serverTime: new Date().toISOString() };
+        automaticDeviceNames:typeof gateway.rename==='function',lifecycleEnabled:!!lifecycle,locationCacheSeconds: LOC_CACHE_S, serverTime: new Date().toISOString(),
+        offboarding: offboarding ? { checkedAt: offboarding.checkedAt || '', stale: !!offboarding.stale, error: offboarding.error || '', incomplete: !!offboarding.incomplete } : null,
+        enrollment: !!actor.central && !!lifecycle };
     }
     if (action === 'phones.history') return { ok: true, history: app.history(actor, request.deviceId) };
     if (action === 'phones.location') {

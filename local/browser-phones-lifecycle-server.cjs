@@ -5,7 +5,7 @@ const server=http.createServer(async(req,res)=>{
   res.setHeader('Content-Type','application/json');res.setHeader('Access-Control-Allow-Origin','*');
   try{
     const chunks=[];for await(const chunk of req)chunks.push(chunk);const input=JSON.parse(Buffer.concat(chunks).toString()||'{}');
-    if(req.url==='/reset'){test=fixture({naming:input.naming===true,approvers:input.approvers!==false});loseResponse='';failBefore='';calls=[];asRole='admin';res.end('{"ok":true}');return;}
+    if(req.url==='/reset'){test=fixture({naming:input.naming===true,approvers:input.approvers!==false,terminated:input.terminated||{}});loseResponse='';failBefore='';calls=[];asRole='admin';res.end('{"ok":true}');return;}
     if(req.url==='/control'){
       if(input.loseResponse)loseResponse=input.loseResponse;if(input.failBefore)failBefore=input.failBefore;
       if('mdmReplyLoss'in input)test.setReplyLoss(input.mdmReplyLoss);
@@ -15,9 +15,13 @@ const server=http.createServer(async(req,res)=>{
       // Approval scenarios: answer as another verified account and add fictitious recipients.
       if(input.asRole)asRole=input.asRole;
       if(Array.isArray(input.addPeople))test.people.push(...input.addPeople);
+      // Offboarding and enrolment: maintenance register, its freshness, and Headwind phones/replies.
+      if(input.terminated)test.setTerminated(input.terminated);if(input.register)test.setRegister(input.register);
+      if('createReplyLoss'in input)test.setCreateReplyLoss(input.createReplyLoss);
+      if(Array.isArray(input.addDevices))test.raw.push(...input.addDevices);if(input.configOf)Object.entries(input.configOf).forEach(([id,config])=>{const device=test.raw.find(d=>d.id===id);if(device)device.configId=config;});
       res.end('{"ok":true}');return;
     }
-    if(req.url==='/stats'){res.end(JSON.stringify({writes:test.writes(),renames:test.renames(),calls,devices:test.list().devices,approvers:test.tables.get('Celulares_Aprovadores')||[]}));return;}
+    if(req.url==='/stats'){res.end(JSON.stringify({writes:test.writes(),renames:test.renames(),mdmCreates:test.mdmCreates(),calls,devices:test.list().devices,approvers:test.tables.get('Celulares_Aprovadores')||[]}));return;}
     if(req.url==='/api'){
       calls.push({action:input._action,kind:input.command?.kind||input.kind,operationId:input.command?.operationId||input.operationId});
       if(failBefore&&input.command?.kind===failBefore){failBefore='';res.statusCode=503;res.end('{"ok":false}');return;}
