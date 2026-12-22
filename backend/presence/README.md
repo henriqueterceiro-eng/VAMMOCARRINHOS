@@ -10,6 +10,8 @@ O papel e as equipes são definidos no servidor. A planilha de carrinhos fornece
 
 Os supervisores recebem somente aparelhos de suas bases, incluindo aparelhos sem histórico de carrinho. A equipe inicial vem do colaborador cadastrado ou da configuração/grupo do Headwind. Após uma atribuição, o vínculo formal passa a ser a referência. Aparelhos sem equipe ficam disponíveis para regularização pela gestão central. A localização mantém o horário original recebido do agente, com cache de cinco minutos. Não é rastreamento em tempo real.
 
+A configuração ou grupo **Mecânicos - São Bernardo** corresponde à base **SBC**, mesmo quando o colaborador não tem base preenchida. O reconhecimento ignora diferenças de acentuação, maiúsculas e espaços repetidos; o cadastro de equipe do colaborador e os vínculos formais existentes mantêm prioridade.
+
 Desde a revisão de 21/12, a abertura da lista usa apenas posições já disponíveis no cache, sem aguardar os logs de GPS. `phones.location` consulta o aparelho escolhido, com filtro por número, limite de 50 eventos e cache de um minuto por ID/serial/número. A equipe, o responsável e a identidade física são conferidos antes e depois da busca. A configuração é lida uma vez por instância do gateway; não há leitura de propriedades para cada linha da lista.
 
 ## Transferência e devolução

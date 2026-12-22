@@ -7,7 +7,7 @@ export async function carrinhosBundle(remote) {
   const files = structuredClone(remote.files);
   const main = files.find(file => file.type === 'SERVER_JS' && /function (?:ncLegacyDoGet_|doGet)\(e\)/.test(file.source) && /function salvar\(data\)/.test(file.source));
   if (!main) throw new Error('Não foi encontrado o código principal esperado. Revise a versão remota.');
-  const replacing = new Set(['NcStockDomain','NcStockApi','NcStockStorage','NcGoogleAuth','NcForge']);
+  const replacing = new Set(['NcStockDomain','NcStockApi','NcStockStorage','NcChecklist','NcGoogleAuth','NcForge']);
   const alreadyPatched = files.some(file => file.name === 'NcStockApi');
   if (!alreadyPatched) {
     if ((main.source.match(/function doGet\(e\)/g) || []).length !== 1 || (main.source.match(/function doPost\(e\)/g) || []).length !== 1) throw new Error('Dispatchers ambíguos.');
@@ -22,6 +22,14 @@ export async function carrinhosBundle(remote) {
     if (main.source.includes('function criaNCs_')&&!main.source.includes(anchor)) throw new Error('A criação de NCs mudou. Revise a proteção de registros atrasados.');
     main.source=main.source.replace(anchor,anchor+'\n      if (ncFlowCovered_(ncRows, cartKey, ferr, data.ts)) continue;');
   }
+  main.source=main.source.replace('ncFlowCovered_(ncRows, cartKey, ferr, data.ts)', 'ncFlowCovered_(ncRows, cartKey, ferr, data.ts, ncFlowInherited_(data,ferr))');
+  const originsAnchor="nc_count:parseInt(p.nc_count)||0, nc_list:p.nc_list||'',";
+  if(!main.source.includes('nc_origins:p.nc_origins')){
+    if(main.source.includes('function criaNCs_')&&!main.source.includes(originsAnchor))throw new Error('O fallback de checklist mudou. Revise a origem das NCs antes de publicar.');
+    main.source=main.source.replace(originsAnchor,originsAnchor+" nc_origins:p.nc_origins||'',");
+  }
+  if(main.source.includes('function criaNCs_')&&!main.source.includes('ferramentas:data.ferramentas||{}')&&!main.source.includes('ferramentas:ncFlowChecklistFields_(data)'))throw new Error('O salvamento do checklist mudou. Revise a preservação dos registros com evidência.');
+  main.source=main.source.replace('ferramentas:data.ferramentas||{}','ferramentas:ncFlowChecklistFields_(data)');
   const auth = (await fs.readFile('backend/presence/PhonesAuth.gs', 'utf8'))
     .replaceAll('PhonesDomain.fail', 'ncFlowFail_').replaceAll('PHONES_', 'NC_AUTH_').replaceAll('phones', 'ncAuth')
     .replaceAll('P_()', 'PropertiesService.getScriptProperties()')
@@ -29,7 +37,7 @@ export async function carrinhosBundle(remote) {
     .replaceAll('gestão de celulares', 'gestão de carrinhos');
   if (!auth.includes('var sheet = getSheet()')) throw new Error('A origem do diretório de contas mudou.');
   const additions = [];
-  for (const name of ['NcStockDomain','NcStockApi','NcStockStorage']) additions.push({name,type:'SERVER_JS',source:await fs.readFile('backend/carrinhos/'+name+'.gs','utf8')});
+  for (const name of ['NcStockDomain','NcStockApi','NcStockStorage','NcChecklist']) additions.push({name,type:'SERVER_JS',source:await fs.readFile('backend/carrinhos/'+name+'.gs','utf8')});
   additions.push({name:'NcGoogleAuth',type:'SERVER_JS',source:auth});
   additions.push({name:'NcForge',type:'SERVER_JS',source:await fs.readFile('backend/presence/Forge.gs','utf8')});
   const result = files.filter(file => !replacing.has(file.name)).concat(additions);

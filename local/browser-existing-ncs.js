@@ -16,8 +16,8 @@ async (page) => {
   await page.evaluate(()=>{goTo(SCREENS.indexOf('screen-checklist'));TOOLS.forEach((cat,i)=>{_clIdx=i;marcarTodasOk()});_clIdx=0;renderCurrentCategory()});
   check('an otherwise complete checklist can advance with historical NCs open',await page.locator('#btn-next').isEnabled());
   await page.evaluate(()=>setTool(encodeURIComponent('Marreta 1kg'),'ok'));
-  check('marking an inherited NC as OK currently opens the receipts flow',await page.locator('#ncf-dialog').isVisible());
-  await page.getByRole('button',{name:'Fechar reposições',exact:true}).click();
+  check('marking an inherited NC as OK requires a photo of the found tool',await page.locator('#nc-tool-photo').isVisible());
+  await page.getByRole('button',{name:'Voltar ao checklist',exact:true}).click();
   await page.waitForTimeout(650);await page.locator('#btn-next').click();
   await page.locator('#screen-fotos').waitFor({state:'visible'});
   check('the mechanic can reach photos without closing or duplicating the NC',await page.evaluate(tools=>tools.every(tool=>S.ferramentas[tool]?._persistent),tools));

@@ -1,28 +1,45 @@
 function ncFlowDate_(value) { return value instanceof Date ? value.toISOString() : String(value || ''); }
-function ncFlowCovered_(rows, cartKey, tool, timestamp) {
+function ncFlowCovered_(rows, cartKey, tool, timestamp, inherited) {
+  if(inherited?._persistent===true&&!inherited._reportedAt&&inherited._origTs){
+    var origin=Date.parse(ncFlowDate_(inherited._origTs));
+    if(Number.isFinite(origin)&&rows.some(function(row){return !!row[7]&&normCart_(row[3])===cartKey&&String(row[1])===tool&&String(row[2]||'')===String(inherited.motivo||'')&&Date.parse(ncFlowDate_(row[6]))===origin;}))return true;
+  }
   var at=Date.parse(ncFlowDate_(timestamp)); if (!Number.isFinite(at)) return false;
   return rows.some(function (row) { var closed=Date.parse(ncFlowDate_(row[7])); return row[7] && normCart_(row[3])===cartKey && String(row[1])===tool && Number.isFinite(closed) && at<=closed; });
 }
-function ncFlowCustody_(book) {
+function ncFlowInherited_(data,tool) {
+  if(data.ferramentas&&typeof data.ferramentas==='object'&&data.ferramentas[tool])return data.ferramentas[tool];
+  try{var raw=String(data.nc_origins||'');if(raw.length>16000)return null;var origins=JSON.parse(raw||'{}'),value=origins[tool];return value&&typeof value==='object'?value:null;}catch(_){return null;}
+}
+function ncFlowCustody_(book,fresh) {
   var cache = CacheService.getScriptCache(), key = 'nc_flow_custody_v1', cached = cache.get(key);
-  if (cached) return JSON.parse(cached);
+  if (cached&&!fresh) return JSON.parse(cached);
   var latest = {}, sheet = book.getSheetByName('Registros');
   if (sheet && sheet.getLastRow() > 1) sheet.getRange(2,1,sheet.getLastRow()-1,7).getValues().forEach(function (row) {
     var cart = cartLabel_(row[2]), at = Date.parse(ncFlowDate_(row[6]));
     if (!cart || !Number.isFinite(at) || at > Date.now() + 300000) return;
-    if (!latest[cart] || at >= latest[cart].at) latest[cart] = { at:at, type:String(row[1]), email:String(row[4] || '').trim().toLowerCase() };
+    if (!latest[cart] || at >= latest[cart].at) latest[cart] = { id:String(row[0]||''), at:at, type:String(row[1]), email:String(row[4] || '').trim().toLowerCase() };
   });
   cache.put(key, JSON.stringify(latest), 15); return latest;
 }
-function ncFlowScope_(actor, store) {
+function ncFlowScope_(actor, store, fresh) {
   if (actor.role !== 'mechanic' || !actor.unassigned) return actor;
-  var custody = ncFlowCustody_(store.book), cartBases = {}, bases = [], carts = [];
+  var custody = ncFlowCustody_(store.book,fresh), cartBases = {}, bases = [], carts = [];
+  store.custody=custody;
   ncFlowRows_(store.book, 'Carrinhos').rows.slice(1).forEach(function (row) { cartBases[cartLabel_(row[0])] = String(row[1] || ''); });
   function baseOf(cart) { return cartBases[cart] || {MC:'Mooca',OC:'Osasco',SC:'SBC',SM:'São Mateus',CP:'Campinas'}[cart.slice(0,2)] || ''; }
   function include(cart, base, allowNew) { if (NC_AUTH_BASES.indexOf(base) < 0) return; if (bases.indexOf(base) < 0) bases.push(base); if (allowNew && carts.indexOf(cart) < 0) carts.push(cart); }
   Object.keys(custody).forEach(function (cart) { var last = custody[cart]; if (last.type === 'checkin' && last.email === actor.email && Date.now()-last.at <= 36*3600000) include(cart,baseOf(cart),true); });
   Object.keys(store.state.orders).forEach(function (id) { var order = store.state.orders[id]; if (order.requesterEmail === actor.email) include(order.cart,order.base,['requested','reserved','delivered','disputed'].indexOf(order.status)>=0); });
   return Object.assign({},actor,{bases:bases,carts:carts});
+}
+function ncFlowFoundActor_(actor,store,command) {
+  if(actor.role!=='mechanic')return actor;
+  var nc=store.state.ncs.find(function(n){return NcStockDomain.ncKey(n)===command.ncKey;});
+  if(!nc)return Object.assign({},actor,{foundCarts:[]});
+  var latest=(store.custody||ncFlowCustody_(store.book,true))[nc.carrinho],owned=latest?.type==='checkin'&&latest.email===actor.email&&Date.now()-latest.at<=36*3600000;
+  var free=!latest||latest.type==='checkout';
+  return Object.assign({},actor,{foundCarts:owned||!actor.unassigned&&free?[nc.carrinho]:[]});
 }
 function ncFlowRows_(book, name) { var sheet = book.getSheetByName(name); return { sheet: sheet, rows: sheet ? sheet.getDataRange().getValues() : [] }; }
 function ncFlowLoad_() {
@@ -46,6 +63,8 @@ function ncFlowLoad_() {
     var cart = cartLabel_(row[3]), base = cartBases[cart] || { MC:'Mooca', OC:'Osasco', SC:'SBC', SM:'São Mateus', CP:'Campinas' }[cart.slice(0,2)] || '';
     if (!base) { warnings.push('Uma ocorrência possui carrinho sem base cadastrada. Corrija o cadastro para solicitar a reposição.'); return; }
     var key = cart + '|' + String(row[1]); if (!groups[key]) groups[key] = { base:base, carrinho:cart, ferramenta:String(row[1]), motivo:String(row[2] || ''), mecanico:String(row[4] || ''), ts:ncFlowDate_(row[6]), origins:[], rows:[] };
+    groups[key].foundAllowed=(groups[key].foundAllowed!==false)&&String(row[2])==='faltando';
+    var observed=ncFlowDate_(row[6]);if(!groups[key].latestTs||observed>groups[key].latestTs)groups[key].latestTs=observed;
     groups[key].origins.push([String(row[0]), String(row[1]), String(row[3]), ncFlowDate_(row[6])]); groups[key].rows.push(index + 1);
     if (!inventory[base]) inventory[base] = {};
     if (!Object.prototype.hasOwnProperty.call(inventory[base], String(row[1]))) inventory[base][String(row[1])] = 0;
@@ -64,6 +83,7 @@ function ncFlowLoad_() {
     if (entry.adjustment) state.adjustments[entry.adjustment.id] = entry.adjustment;
     Object.assign(state.stockVersions, entry.stockVersions || {}); Object.assign(state.quarantine, entry.quarantine || {});
   });
+  state.events.forEach(function(event){if(event.kind==='damage'&&event.photo){var nc=state.ncs.find(function(n){return NcStockDomain.ncKey(n)===event.ncKey;});if(nc)nc.photo=event.photo;}});
   return { book:book, state:state, stock:stock, incidents:incidents, journal:journal, positions:positions, episodeRows:episodeRows, warnings:warnings };
 }
 function ncFlowCell_(value) { return { userEnteredValue: typeof value === 'number' ? { numberValue:value } : { stringValue:String(value == null ? '' : value) } }; }
@@ -92,7 +112,8 @@ function ncFlowCommit_(store, execution, actor, command) {
     else requests.push({ appendCells:{sheetId:stockId,rows:[{values:[base,tool,after.inventory[base][tool],entry.event.at].map(ncFlowCell_)}],fields:'userEnteredValue'} });
   }); });
   before.ncs.forEach(function (nc) {
-    if (after.ncs.some(function (item) { return NcStockDomain.ncKey(item) === NcStockDomain.ncKey(nc); })) return;
+    var remaining=after.ncs.find(function(item){return NcStockDomain.ncKey(item)===NcStockDomain.ncKey(nc);});
+    if(remaining){if(remaining.motivo!==nc.motivo)(store.episodeRows[NcStockDomain.ncKey(nc)]||[]).forEach(function(row){update(store.incidents.sheet.getSheetId(),row,2,[remaining.motivo]);});return;}
     var rows = store.episodeRows[NcStockDomain.ncKey(nc)];
     if (!rows || !store.incidents.sheet) ncFlowFail_('NC_CHANGED', 'A ocorrência mudou. Confira a entrega antes de continuar.');
     rows.forEach(function (row) { update(store.incidents.sheet.getSheetId(), row, 7, [entry.event.at, actor.email]); });

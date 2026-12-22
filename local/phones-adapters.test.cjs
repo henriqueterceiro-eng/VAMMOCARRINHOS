@@ -23,6 +23,11 @@ function check(name, work) { work(); assertions++; console.log('PASS', name); }
 check('Headwind configuration lookup is preserved even when DeviceView has no configName', () => assert.equal(context.phonesRawDevices_(false)[0].configName, 'Mecânicos Mooca'));
 check('team comes from authoritative configuration, without cart history', () => assert.equal(context.phonesBase_(context.phonesRawDevices_(false)[0], []), 'Mooca'));
 check('employee team takes precedence over a device policy name', () => assert.equal(context.phonesBase_(context.phonesRawDevices_(false)[0], [{ email: 'joao@vammo.com', base: 'Osasco' }]), 'Osasco'));
+check('São Bernardo Headwind configuration belongs to SBC without an employee team', () => assert.equal(context.phonesBase_({ configName: 'Mecânicos - São Bernardo', groups: [] }, []), 'SBC'));
+check('São Bernardo Headwind group belongs to SBC through the device adapter', () => assert.equal(context.phonesBase_(context.phonesLightRaw_({ id: 102, groups: [{ name: 'Mecânicos - São Bernardo' }] }), []), 'SBC'));
+check('São Bernardo alias tolerates capitalization, accents and repeated whitespace', () => assert.equal(context.phonesBase_({ configName: '  MECANICOS   -   SÃO BERNARDO  ', groups: [] }, []), 'SBC'));
+check('an unrecognized Headwind group is not granted SBC access', () => assert.equal(context.phonesBase_({ configName: 'Mecânicos - São Bernardo Reserva', groups: [] }, []), ''));
+check('the registered employee team still takes precedence over the São Bernardo alias', () => assert.equal(context.phonesBase_({ description: 'joao@vammo.com', configName: 'Mecânicos - São Bernardo', groups: [] }, [{ email: 'joao@vammo.com', base: 'Osasco' }]), 'Osasco'));
 const gateway = context.phonesGateway_([]);
 check('location retains the source timestamp rather than polling time', () => { const item = gateway.list()[0]; assert.ok(Date.now() - item.locTs >= 600000); assert.equal(item.locFonte, 'GPS'); });
 check('fresh detail is retrieved by known immutable ID and checked against the response', () => { assert.equal(gateway.get('101').id, '101'); assert.ok(calls.some(call => call.url.includes('/number/Nome%20antigo'))); });
@@ -59,4 +64,25 @@ context.phonesGateway_ = () => ({ list: () => [{ id: '101', base: 'Mooca', descr
 context.LOC_CACHE_S = 300;
 check('authenticated list never returns another team device or location', () => { const result = context.phonesDispatch_({ _action: 'phones.list', credential: 'test', role: 'gestor', central: true }); assert.equal(result.ok, true); assert.deepEqual(Array.from(result.devices, item => item.deviceId), ['101']); });
 check('a forged requested base is rejected by the backend', () => { const result = context.phonesDispatch_({ _action: 'phones.list', credential: 'test', base: 'Osasco' }); assert.equal(result.ok, false); assert.equal(result.error.code, 'FORBIDDEN'); });
+check('SBC supervisor lists São Bernardo phones while preserving other teams and formal assignments', () => {
+  const scoped = vm.createContext({ console });
+  for (const name of ['PhonesDomain.gs', 'PhonesAuth.gs', 'PhonesAdapters.gs', 'PhonesApi.gs']) vm.runInContext(fs.readFileSync('backend/presence/' + name, 'utf8'), scoped, { filename: name });
+  scoped.cfg_ = () => ({ onlineMs: 15 * 60000 });
+  scoped.CacheService = { getScriptCache: () => ({ get: () => null }) };
+  scoped.phonesRawDevices_ = () => [
+    { id: '101', configName: 'Mecânicos - São Bernardo', groups: [] },
+    { id: '102', configName: 'Mecânicos - Osasco', groups: [] },
+    { id: '103', configName: 'Mecânicos', groups: [] },
+    { id: '104', configName: 'Mecânicos - São Bernardo', groups: [] },
+    { id: '105', configName: '', groups: ['Mecânicos - São Bernardo'] }
+  ];
+  scoped.phonesActor_ = () => ({ ...actor, bases: ['SBC'] });
+  scoped.phonesDirectory_ = () => ({ people: [] });
+  scoped.phonesRepository_ = () => ({ records: () => ({ '104': { base: 'Osasco', ownerEmail: '', serial: '', version: 1 } }), pendingForDevice: () => null });
+  scoped.LOC_CACHE_S = 300;
+  const result = scoped.phonesDispatch_({ _action: 'phones.list', credential: 'test', base: 'SBC' });
+  assert.equal(result.ok, true, JSON.stringify(result.error));
+  assert.deepEqual(Array.from(result.devices, item => item.deviceId), ['101', '105']);
+  assert.ok(result.devices.every(item => item.base === 'SBC'));
+});
 console.log(assertions + ' Headwind adapter and API authorization checks passed.');

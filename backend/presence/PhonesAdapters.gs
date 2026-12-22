@@ -145,8 +145,13 @@ function phonesLightRaw_(device) {
 function phonesBase_(raw, people) {
   var email = PhonesDomain.owner(raw.description), person = people.find(function (p) { return p.email === email; });
   if (person && PHONES_BASES.indexOf(person.base) >= 0) return person.base;
-  var names = [raw.configName].concat(raw.groups || []).join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  return PHONES_BASES.find(function (base) { return names.indexOf(base.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()) >= 0; }) || '';
+  var names = [raw.configName].concat(raw.groups || []).map(function (name) {
+    return String(name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  });
+  return PHONES_BASES.find(function (base) {
+    var canonical = base.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    return names.some(function (name) { return name.indexOf(canonical) >= 0 || base === 'SBC' && name === 'mecanicos - sao bernardo'; });
+  }) || '';
 }
 function phonesGateway_(people) {
   var onlineMs = cfg_().onlineMs;

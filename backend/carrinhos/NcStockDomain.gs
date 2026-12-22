@@ -28,8 +28,36 @@ var NcStockDomain=(function(){
       var nc=state.ncs.find(function(n){return snapshot(n)===cmd.ncKey;});if(!nc||!canSee(actor,nc.base)||Array.isArray(actor.carts)&&actor.carts.indexOf(nc.carrinho)<0)fail('NOT_FOUND','Esta NC não está aberta para um carrinho sob sua responsabilidade.');
       if(cmd.qty!==1)fail('INVALID_QUANTITY','Cada ocorrência solicita uma unidade da ferramenta indicada.');
       var existing=Object.keys(state.orders).map(function(k){return state.orders[k];}).find(function(o){return o.ncKey===cmd.ncKey&&['requested','reserved','delivered','disputed'].indexOf(o.status)>=0;});
-      if(existing){if(existing.requesterEmail!==actor.email)fail('REQUEST_EXISTS','Já existe reposição em andamento para esta ocorrência.');result=existing;}
+      if(existing){if(existing.requesterEmail!==actor.email&&!actor.checklistRecord)fail('REQUEST_EXISTS','Já existe reposição em andamento para esta ocorrência.');result=existing;}
       else{order={id:'REQ-'+id,base:nc.base,cart:nc.carrinho,tool:nc.ferramenta,ncKey:cmd.ncKey,requesterEmail:actor.email,qty:1,status:'requested',version:1,requestedAt:at};state.orders[order.id]=order;result=order;}
+      Object.assign(event,{base:nc.base,cart:nc.carrinho,tool:nc.ferramenta,orderId:result.id,recipientEmail:result.requesterEmail,status:result.status,qty:1});
+    }else if(kind==='found'){
+      if(actor.role!=='mechanic'&&actor.role!=='leader'&&!actor.central)fail('FORBIDDEN','Sua conta não pode registrar esta conferência.');
+      var found=state.ncs.find(function(n){return snapshot(n)===cmd.ncKey;});
+      if(!found||!canSee(actor,found.base)||Array.isArray(actor.carts)&&actor.carts.indexOf(found.carrinho)<0)fail('NC_CHANGED','Esta ocorrência mudou ou já foi encerrada. Atualize antes de confirmar a ferramenta encontrada.');
+      if(actor.role==='mechanic'&&(!Array.isArray(actor.foundCarts)||actor.foundCarts.indexOf(found.carrinho)<0))fail('CART_NOT_AUTHORIZED','Confirme primeiro a retirada deste carrinho ou peça a conferência da supervisão.');
+      if(found.motivo!=='faltando'||found.foundAllowed===false)fail('NOT_MISSING','Ferramenta encontrada resolve uma falta. Uma avaria precisa de reparo ou reposição.');
+      if(cmd.physicalConfirmed!==true)fail('PHYSICAL_CONFIRMATION','Confirme que encontrou e conferiu a ferramenta em condição de uso.');
+      if(!/^https:\/\/drive\.google\.com\/uc\?id=[A-Za-z0-9_-]+$/.test(String(cmd.photo||'')))fail('PHOTO_REQUIRED','Anexe a foto da ferramenta encontrada.');
+      var foundNote=note(cmd.note),active=Object.keys(state.orders).map(function(k){return state.orders[k];}).filter(function(o){return o.ncKey===cmd.ncKey&&['requested','reserved','delivered','disputed'].indexOf(o.status)>=0;});
+      if(active.length>1)fail('INVALID_STATE','Há mais de uma reposição em andamento. A supervisão precisa conferir antes de encerrar.');
+      if(active.some(function(o){return ['delivered','disputed'].indexOf(o.status)>=0;}))fail('DELIVERY_RECONCILIATION_REQUIRED','Há uma entrega registrada para esta NC. Confira o recebimento ou o retorno físico antes de registrar a ferramenta encontrada.');
+      var cancelled=active[0];
+      if(cancelled){
+        if(actor.role==='mechanic'&&cancelled.requesterEmail!==actor.email&&!actor.checklistRecord)fail('REQUEST_EXISTS','Há reposição solicitada por outra pessoa. Peça ao líder que confira ou cancele essa reserva antes de encerrar como encontrada.');
+        cancelled.status='cancelled';cancelled.cancelNote='Ferramenta encontrada: '+foundNote;cancelled.cancelledAt=at;cancelled.cancelledBy=actor.email;cancelled.version++;
+      }
+      result={id:'FOUND-'+id,kind:'found',status:'found',cart:found.carrinho,tool:found.ferramenta,base:found.base,ncKey:cmd.ncKey,foundBy:actor.email,foundAt:at,note:foundNote,photo:cmd.photo,cancelledOrderId:cancelled?.id||''};
+      state.ncs=state.ncs.filter(function(n){return snapshot(n)!==cmd.ncKey;});
+      Object.assign(event,{base:found.base,cart:found.carrinho,tool:found.ferramenta,ncKey:cmd.ncKey,recipientEmail:actor.email,note:foundNote,photo:cmd.photo,delta:0,resolutionId:result.id,cancelledOrderId:result.cancelledOrderId});
+    }else if(kind==='damage'){
+      var damaged=state.ncs.find(function(n){return snapshot(n)===cmd.ncKey;});
+      if(!damaged||!canSee(actor,damaged.base)||Array.isArray(actor.carts)&&actor.carts.indexOf(damaged.carrinho)<0)fail('FORBIDDEN','Esta ocorrência não pertence ao carrinho autorizado.');
+      if(actor.role==='mechanic'&&!actor.foundCarts?.includes(damaged.carrinho))fail('CART_NOT_AUTHORIZED','Confirme a operação do carrinho antes de registrar a avaria.');
+      if(cmd.physicalConfirmed!==true||!/^https:\/\/drive\.google\.com\/uc\?id=[A-Za-z0-9_-]+$/.test(String(cmd.photo||'')))fail('PHOTO_REQUIRED','Anexe a foto da ferramenta quebrada.');
+      damaged.motivo='quebrado';damaged.foundAllowed=false;damaged.photo=cmd.photo;
+      result={id:'DAMAGE-'+id,status:'damage_reported',cart:damaged.carrinho,tool:damaged.ferramenta,base:damaged.base,ncKey:cmd.ncKey,photo:cmd.photo};
+      Object.assign(event,{base:damaged.base,cart:damaged.carrinho,tool:damaged.ferramenta,ncKey:cmd.ncKey,recipientEmail:actor.email,photo:cmd.photo,note:note(cmd.note),delta:0});
     }else if(kind==='count'){
       leader(actor);if(!canSee(actor,cmd.base)||!Object.prototype.hasOwnProperty.call(state.inventory[cmd.base]||{},cmd.tool))fail('NOT_FOUND','Ferramenta ou base não autorizada.');
       if(!Number.isSafeInteger(cmd.counted)||cmd.counted<0)fail('INVALID_QUANTITY','Informe uma contagem física inteira e não negativa.');

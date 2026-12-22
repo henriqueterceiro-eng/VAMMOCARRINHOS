@@ -1,12 +1,11 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {carrinhosBundle} from './carrinhos-bundle.mjs';
+import {googleAccessToken} from './google-session.mjs';
 const id='1YNZ0l4ZxRz88lu4OuP-F4bGyMdg_whEEKn9hpZ0w-BqoFNrjmyTlOapo';
 const deploymentId='AKfycbx9npOLbFbx0rqiimfhMO35MHf9GMp7sgQX5D4SpDf_wm4jl88vi1CsI_7q0ZXNujeBBg';
-const credentials=JSON.parse(await fs.readFile(path.join(os.homedir(),'.clasprc.json'),'utf8')),token=credentials.tokens?.default?.access_token;
-if(!token)throw new Error('Renove o login do clasp.');
+const token=await googleAccessToken();
 const hash=value=>crypto.createHash('sha256').update(value).digest('hex');
 async function api(url,method='GET',body){const response=await fetch('https://script.googleapis.com/v1/projects/'+id+url,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});if(!response.ok)throw new Error('Apps Script: HTTP '+response.status+' em '+method+' '+url);return response.json();}
 const baseline=JSON.parse(await fs.readFile('local/carrinhos-remote/content.json','utf8')),remote=await api('/content');
@@ -24,8 +23,13 @@ const version=await api('/versions','POST',{description:'Carrinhos: reposição 
 try{
   await api('/deployments/'+deploymentId,'PUT',{deploymentConfig:{...previous.deploymentConfig,versionNumber:version.versionNumber,description:'Gestão de carrinhos · '+new Date().toISOString().slice(0,10)}});
   const base='https://script.google.com/macros/s/'+deploymentId+'/exec';
-  const health=await(await fetch(base+'?action=ncFlow.health')).json();
-  if(health.ok!==true||health.atomic!==true||health.legacyStockWrites!==false)throw new Error('O servidor não confirmou o novo fluxo.');
+  let health;
+  for(let attempt=0;attempt<6;attempt++){
+    health=await(await fetch(base+'?action=ncFlow.health')).json();
+    if(health.ok===true&&health.atomic===true&&health.legacyStockWrites===false&&health.toolPhotoRequired===true&&health.automaticMissingRequests===true)break;
+    if(attempt<5)await new Promise(resolve=>setTimeout(resolve,3000));
+  }
+  if(health.ok!==true||health.atomic!==true||health.legacyStockWrites!==false||health.toolPhotoRequired!==true||health.automaticMissingRequests!==true)throw new Error('O servidor não confirmou o fluxo com foto e solicitação automática.');
   const denied=await(await fetch(base,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({_action:'ncFlow.list',credential:''})})).json();
   if(denied.error?.code!=='AUTH_REQUIRED')throw new Error('A autenticação não foi confirmada.');
   const old=await(await fetch(base+'?action=reporNC')).json();

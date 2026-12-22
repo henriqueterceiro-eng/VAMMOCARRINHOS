@@ -584,7 +584,7 @@ function loadOpenNCs(cart) {
     S.openNCs = data.ncs;
     data.ncs.forEach(nc => {
       // só pré-marca se o user ainda não tocou nessa ferramenta nesta sessão
-      if (!S.ferramentas[nc.ferramenta]) {
+      if (!S.ferramentas[nc.ferramenta] || S.ferramentas[nc.ferramenta]._persistent && S.ferramentas[nc.ferramenta]._resolvedByMec) {
         S.ferramentas[nc.ferramenta] = {
           status: 'nao_ok',
           motivo: nc.motivo || 'nc',
@@ -1047,7 +1047,9 @@ function renderCurrentCategory() {
         const isOk = st.status === 'ok';
         const isNk = st.status === 'nao_ok';
         const sub = isNk
-          ? `<div class="cwi-sub is-nk">❌ ${st.motivo === 'faltando' ? 'Faltando' : 'Quebrado/Danificado'}</div>`
+          ? `<div class="cwi-sub is-nk">❌ ${st._persistent?'NC anterior · ':''}${st.motivo === 'faltando' ? 'Faltando · solicitação após o registro' : 'Quebrado/Danificado'}${st._ncAction==='damage'?' · foto anexada':''}</div>`
+          : st._ncAction
+            ? `<div class="cwi-sub ${isOk?'is-ok':'is-nk'}">${st._ncAction==='found'?'Encontrada':'Danificada'} · foto anexada</div>`
           : isOk
             ? `<div class="cwi-sub is-ok">✅ OK</div>`
             : `<div class="cwi-sub">Aguardando</div>`;
@@ -1091,54 +1093,6 @@ function marcarTodasOk() {
   updateNextBtn();
 }
 
-// Chama GAS pra marcar a NC como reposta pelo próprio mecânico.
-// Se o servidor NÃO confirmar, devolve o item pra "não ok" na tela: antes só fazia
-// console.warn enquanto o item já tinha virado OK, então o mecânico seguia o check-in achando
-// que resolveu e a NC ficava aberta sem ninguém saber. Com o reporNC devolvendo ok:false
-// quando não acha a linha (v40), esse caminho viraria falso-sucesso invisível. (fix)
-function resolverNCNoServidor(ferramenta, tentativa) {
-  const cfg = getConfig();
-  if (!cfg.webhookUrl || !S.carrinho) return;
-  const u = getStoredUser();
-  const quem = u ? u.email : 'mecanico';
-  const t = tentativa || 0;
-  gasGet(cfg.webhookUrl,
-    'action=reporNC&cart=' + encodeURIComponent(S.carrinho) +
-    '&ferramenta=' + encodeURIComponent(ferramenta) +
-    '&supervisor=' + encodeURIComponent('Resolvido pelo mecânico: ' + quem),
-    (data, err) => {
-      if (!err && data?.ok) return;
-      if (t < 2) { setTimeout(() => resolverNCNoServidor(ferramenta, t + 1), 1500 * (t + 1)); return; }
-      console.warn('resolverNCNoServidor falhou:', err || data);
-      // NÃO reverter às cegas. O reporNC GRAVA o Reposta_TS antes de responder, e o GAS às
-      // vezes leva 30-80s ou devolve página de erro — ou seja, "sem resposta" quase sempre
-      // significa "gravou e a resposta se perdeu". Reverter nesse caso fazia o submit mandar
-      // nao_ok e o servidor RECRIAR a NC que acabou de ser fechada. Então: pergunta ao
-      // servidor quem está certo, e só devolve pra NÃO OK se a NC estiver mesmo aberta. (fix)
-      gasGet(cfg.webhookUrl, 'action=openNCs&cart=' + encodeURIComponent(S.carrinho), (d2, e2) => {
-        const aindaAberta = !e2 && d2 && Array.isArray(d2.ncs)
-          && d2.ncs.some(n => n.ferramenta === ferramenta);
-        if (!aindaAberta) return; // fechou de fato (ou não deu pra confirmar) — mantém OK
-        S.ferramentas[ferramenta] = { status: 'nao_ok', motivo: 'faltando', _persistent: true };
-        updateStats(); updateClProgress(); renderCurrentCategory(); updateNextBtn();
-        alert('⚠️ Não deu pra fechar a NC de "' + ferramenta + '" no servidor.\n\n' +
-              'O item voltou pra NÃO OK. Avise o supervisor — a NC continua aberta.');
-      });
-    });
-}
-
-// Reabre no servidor um fechamento feito por ESTE app (passa o ts do fechamento pra não
-// reabrir as resoluções históricas do mesmo carrinho+ferramenta).
-function desfazerNCNoServidor(ferramenta, closedAt) {
-  const cfg = getConfig();
-  if (!cfg.webhookUrl || !S.carrinho) return;
-  gasGet(cfg.webhookUrl,
-    'action=undoReporNC&cart=' + encodeURIComponent(S.carrinho) +
-    '&ferramenta=' + encodeURIComponent(ferramenta) +
-    '&desde=' + encodeURIComponent(closedAt),
-    (d, e) => { if (e || !d?.ok) console.warn('undoReporNC falhou:', e || d); });
-}
-
 function updateClProgress() {
   const totItems = TOOLS.flatMap(c => c.items).length;
   const doneItems = TOOLS.flatMap(c => c.items).filter(t => S.ferramentas[t]?.status).length;
@@ -1151,28 +1105,10 @@ function updateClProgress() {
 
 function setTool(encKey, status) {
   const key = decodeURIComponent(encKey);
-  // Se a ferramenta tem NC persistente (vinda do servidor) e o user clicou OK,
-  // ele está resolvendo a NC (ex: achou o alicate). Confirma e fecha no servidor.
+  // A NC só muda após a confirmação autenticada do servidor.
   if (status === 'ok' && S.ferramentas[key]?._persistent && S.ferramentas[key]?.status === 'nao_ok') {
-    const motivo = S.ferramentas[key].motivo === 'faltando' ? 'Faltando' : 'Quebrado/Danificado';
-    const ok = confirm(
-      '✅ Resolver esta NC?\n\n' +
-      key + '\n' +
-      'Problema registrado: ' + motivo + '\n\n' +
-      'Você está marcando como OK — a NC vai ser fechada e o supervisor verá no histórico.\n\n' +
-      'Confirma que está tudo certo agora?'
-    );
-    if (!ok) return;
-    // guarda QUANDO fechamos, pra conseguir desfazer só este fechamento (e não as
-    // resoluções históricas) se o mecânico voltar atrás — ver setMotivo/desfazerNCNoServidor
-    const _closedAt = new Date().toISOString();
-    resolverNCNoServidor(key);
-    S.ferramentas[key] = { status: 'ok', motivo: null, _resolvedByMec: true, _closedAt,
-                           _persistent: true, _origMec: S.ferramentas[key]?._origMec, _origTs: S.ferramentas[key]?._origTs };
-    updateStats();
-    updateClProgress();
-    renderCurrentCategory();
-    updateNextBtn();
+    if(window.VammoNCChecklist?.capture)window.VammoNCChecklist.capture(key,'found');
+    else alert('A resolução de NCs ainda não carregou. Atualize o app antes de confirmar este item.');
     return;
   }
   if (status === 'nao_ok') {
@@ -1189,19 +1125,18 @@ function setTool(encKey, status) {
 }
 
 function setMotivo(motivo) {
+  if(motivo==='quebrado'){
+    if(window.VammoNCChecklist?.capture)window.VammoNCChecklist.capture(pendingNCtool,'damage');
+    else alert('A captura da foto ainda não carregou. Atualize o app para registrar a ferramenta quebrada.');
+    return;
+  }
   const anterior = S.ferramentas[pendingNCtool] || {};
-  // AUTO-GOL: se o próprio app fechou essa NC no servidor nesta sessão e o mecânico voltou
-  // atrás, era preciso REABRIR a mesma linha. Antes isso não acontecia: o objeto era
-  // substituído em cheio (perdendo _resolvedByMec e _persistent) e ninguém chamava
-  // undoReporNC — aí o submit mandava nao_ok, o dedup não achava linha aberta (o app tinha
-  // acabado de fechar) e o servidor CRIAVA UMA NC NOVA com ts novo. Era a origem de 43 das
-  // 59 recriações dentro da mesma sessão. (fix)
-  if (anterior._resolvedByMec && anterior._closedAt) desfazerNCNoServidor(pendingNCtool, anterior._closedAt);
+  // Uma nova declaração não apaga uma resolução já confirmada no histórico.
   S.ferramentas[pendingNCtool] = {
-    status: 'nao_ok', motivo,
+    status: 'nao_ok', motivo, _reportedAt: new Date().toISOString(),
     // continua sendo a MESMA NC do servidor — preservar a origem evita que o submit a trate
     // como ocorrência nova
-    _persistent: (anterior._persistent || anterior._resolvedByMec) ? true : undefined,
+    _persistent: anterior._persistent && !anterior._resolvedByMec && !anterior._receiptId ? true : undefined,
     _origMec: anterior._origMec, _origTs: anterior._origTs
   };
   updateStats();
@@ -1460,6 +1395,7 @@ async function retomaRascunho(r) {
   if (tela === 'screen-assin' || tela === 'screen-resumo')
     tela = (S.fotos.sup && S.fotos.inf && S.fotos.elv) ? 'screen-assin' : 'screen-fotos';
   goTo(SCREENS.indexOf(RASC_TELAS.indexOf(tela) >= 0 ? tela : 'screen-checklist'));
+  loadOpenNCs(S.carrinho);
   const nFotos = ['sup', 'inf', 'elv'].filter(s => S.fotos[s]).length;
   const min = Math.max(1, Math.round((Date.now() - (r.ts || Date.now())) / 60000));
   avisoRetomada(`↩ Continuando o ${S.tipo === 'checkin' ? 'CHECK-IN' : 'CHECKOUT'} do ${S.carrinho} de onde parou` +
@@ -1814,13 +1750,21 @@ function outboxOp(op, key, val) {
     } catch (e) { resolve(op === 'all' ? [] : null); }
   });
 }
+function ncChecklistFieldsForServer(fields) {
+  return Object.fromEntries(Object.entries(fields||{}).map(([tool,value])=>{const field={...value};if(field._ncPhoto){delete field._ncPhoto;field._ncPhotoCaptured=true;}return [tool,field];}));
+}
+async function confirmarPendenciasDoChecklist(record) {
+  if(!record)return false;
+  if(window.VammoNCChecklist)return VammoNCChecklist.recordConfirmed(record);
+  return !Object.values(record.ferramentas||{}).some(field=>field?._ncAction||field?.status==='nao_ok'&&field.motivo==='faltando');
+}
 function postCompleto(url, rec) {
   // POST com body completo (ferramentas + fotos base64). no-cors: a resposta é opaca.
   const body = {
     id: rec.id, ts: rec.ts, tipo: rec.tipo,
     carrinho: rec.carrinho, turno: rec.turno || '', mecanico: rec.mecanico,
     nc_count: rec.nc_count || 0,
-    ferramentas: rec.ferramentas || {},
+    ferramentas: ncChecklistFieldsForServer(rec.ferramentas),
     fotos: rec.fotos || {},
     assinatura: rec.assinatura ? true : false
   };
@@ -1850,10 +1794,13 @@ function existeNoServidor(url, rec) {
     });
   });
 }
-function fimEnvio(id, confirmado) {
-  if (S._saved?.id === id && confirmado) VammoUI.confirmedOperation();
+async function fimEnvio(id, confirmado) {
+  if (S._saved?.id === id && confirmado) {S._serverConfirmedId=id;VammoUI.confirmedOperation();document.dispatchEvent(new CustomEvent('vammo:record-confirmed',{detail:{id,cart:S.carrinho,tipo:S.tipo}}));}
   _emVoo.delete(id);
-  if (confirmado) outboxOp('del', id).then(atualizaPendentesUI);
+  if (confirmado) {
+    const record=S._saved?.id===id?S._saved:((await outboxOp('all'))||[]).find(item=>item.rec?.id===id)?.rec;
+    if(await confirmarPendenciasDoChecklist(record))outboxOp('del', id).then(atualizaPendentesUI);
+  }
   else atualizaPendentesUI();
   enableNovaOperacao();
 }
@@ -1875,7 +1822,7 @@ async function outboxFlush() {
       const r = await existeNoServidor(url, rec);
       if (r === null) break; // sem internet: tenta no próximo ciclo
       if (r.achou) {
-        await outboxOp('del', rec.id);
+        if(await confirmarPendenciasDoChecklist(rec))await outboxOp('del', rec.id);
         continue;
       }
       if (velho || r.posterior) {
@@ -1892,11 +1839,11 @@ async function outboxFlush() {
         if (foi) { // confere logo (o fetch só termina depois de o servidor gravar)
           await new Promise(r => setTimeout(r, 2500));
           const c = await existeNoServidor(url, rec);
-          if (c && c.achou) await outboxOp('del', rec.id);
+          if (c && c.achou&&await confirmarPendenciasDoChecklist(rec)) await outboxOp('del', rec.id);
         }
       } else {
         const ok = await new Promise(res => gasGet(url, paramsJSONP(rec), (d) => res(!!(d && d.success))));
-        if (ok) await outboxOp('del', rec.id);
+        if (ok&&await confirmarPendenciasDoChecklist(rec)) await outboxOp('del', rec.id);
       }
     }
   } finally { _flushando = false; atualizaPendentesUI(); }
@@ -2016,6 +1963,8 @@ function paramsJSONP(rec) {
     .map(([k,v]) => encodeURIComponent(k) + ':' + (v.motivo||'nc'))
     .join('|');
 
+  const fields=ncChecklistFieldsForServer(rec.ferramentas);
+  const origins=Object.fromEntries(Object.entries(fields).filter(([,value])=>value?._persistent||value?._ncAction||value?.status==='nao_ok'&&value.motivo==='faltando'));
   const params = 'action=post'
     + '&id='        + encodeURIComponent(rec.id)
     + '&ts='        + encodeURIComponent(rec.ts)
@@ -2025,6 +1974,7 @@ function paramsJSONP(rec) {
     + '&mecanico='  + encodeURIComponent(rec.mecanico)
     + '&nc_count='  + rec.nc_count
     + '&nc_list='   + ncList
+    + '&nc_origins=' + encodeURIComponent(JSON.stringify(origins))
     + '&fotos='     + (rec.fotos?.sup?'1':'0') + (rec.fotos?.inf?'1':'0') + (rec.fotos?.elv?'1':'0')
     + '&assinatura=' + (rec.assinatura?'1':'0');
   return params;
@@ -2033,6 +1983,7 @@ function paramsJSONP(rec) {
 function renderOK() {
   const rec = S._saved;
   if (!rec) return;
+  const found=document.getElementById('ncf-after-checkin');if(found)found.hidden=S._serverConfirmedId!==rec.id||rec.tipo!=='checkin'||!Object.values(S.ferramentas).some(value=>value?.status==='nao_ok'&&value.motivo==='faltando');
   document.getElementById('ok-id').textContent = `ID: ${rec.id}`;
   document.getElementById('ok-time').textContent = new Date(rec.ts).toLocaleString('pt-BR');
   if (rec.nc_count > 0) {

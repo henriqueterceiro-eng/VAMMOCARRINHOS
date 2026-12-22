@@ -10,6 +10,7 @@ Apps de gestão, conferência do mecânico e acompanhamento do encarregado. HTML
 - `assets/js/qr-scanner.js`: câmera, leitura ao vivo, leitura por foto e liberação dos recursos.
 - `assets/js/interface.js`: navegação, etapas, estados de sincronização e componentes comuns.
 - `assets/js/phones.js`: gestão de celulares, última posição, troca de responsável, devolução e histórico.
+- `assets/js/nc-checklist.js`: foto de ferramenta encontrada ou quebrada e envio automático das solicitações de itens faltantes após o registro, com fila própria no celular.
 - `assets/js/carts-ui.js` e `assets/css/carts.css`: panorama e painel compacto da base, com seleção, filtros e detalhe do carrinho compartilhados. A preferência é lembrada por computador/celular.
 - `assets/js/cart-3d.js`: uma cena WebGL com carrinhos instanciados, carregamento sob demanda, enquadramento e seleção por rótulo ou pelo modelo. Posições ilustrativas; falha de GPU mantém o painel compacto disponível.
 - `assets/js/agent.js`: central de alertas e investigação de ferramentas por histórico e evidências.
@@ -51,6 +52,7 @@ node local/agent.test.cjs
 node local/agent-worker.test.cjs
 node local/nc-stock.test.cjs
 node local/nc-stock-adapters.test.cjs
+node local/nc-evidence.test.cjs
 node local/carrinhos-bundle.test.mjs
 node local/build-site.mjs
 ```

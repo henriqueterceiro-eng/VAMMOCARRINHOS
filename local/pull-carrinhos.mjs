@@ -1,11 +1,9 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import {googleAccessToken} from './google-session.mjs';
 const id='1YNZ0l4ZxRz88lu4OuP-F4bGyMdg_whEEKn9hpZ0w-BqoFNrjmyTlOapo';
-const credentials=JSON.parse(await fs.readFile(path.join(os.homedir(),'.clasprc.json'),'utf8'));
-const token=credentials.tokens?.default?.access_token;
-if(!token)throw new Error('Renove o login do clasp.');
+const token=await googleAccessToken();
 const response=await fetch('https://script.googleapis.com/v1/projects/'+id+'/content',{headers:{Authorization:'Bearer '+token}});
 if(!response.ok)throw new Error('Leitura do Apps Script recusada: HTTP '+response.status);
 const remote=await response.json(),target=path.resolve('local/carrinhos-remote');
