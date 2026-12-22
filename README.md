@@ -11,6 +11,8 @@ Apps de gestão, conferência do mecânico e acompanhamento do encarregado. HTML
 - `assets/js/interface.js`: navegação, etapas, estados de sincronização e componentes comuns.
 - `assets/js/phones.js`: gestão de celulares, última posição, troca de responsável, devolução e histórico.
 - `assets/js/nc-checklist.js`: foto de ferramenta encontrada ou quebrada e envio automático das solicitações de itens faltantes após o registro, com fila própria no celular.
+- `assets/js/nc-leader.js`: Resolver NC no próprio carrinho, com foto de encontrada ou reposição pelo carrinho mãe da base e destinatário confirmado.
+- `assets/js/nc-inbox.js`: aviso de ferramentas entregues no app do mecânico; abrir o aviso não aceita o recebimento.
 - `assets/js/carts-ui.js` e `assets/css/carts.css`: panorama e painel compacto da base, com seleção, filtros e detalhe do carrinho compartilhados. A preferência é lembrada por computador/celular.
 - `assets/js/cart-3d.js`: uma cena WebGL com carrinhos instanciados, carregamento sob demanda, enquadramento e seleção por rótulo ou pelo modelo. Posições ilustrativas; falha de GPU mantém o painel compacto disponível.
 - `assets/js/agent.js`: central de alertas e investigação de ferramentas por histórico e evidências.
@@ -91,12 +93,12 @@ O gestor abre com a operação: carrinhos em uso, devolvidos e pendências. Cust
 
 O desenho foi revisto para a rotina da oficina: removidos splash de quatro segundos, fundos com fotos, efeitos de vidro e avisos automáticos que interrompiam o início da operação. A informação de uso, as pendências e a próxima ação têm prioridade sobre os indicadores financeiros.
 
-## Reposição com aceite e guia de foto (protótipo offline)
+## Reposição com aceite e guia de foto
 
-`assets/js/nc-workflow.js` e `backend/carrinhos/NcStockDomain.gs` implementam na demo solicitação pelo mecânico, separação, entrega pelo líder, aceite individual e fechamento da ocorrência exata. A baixa ocorre uma vez na entrega. Recusa mantém a NC aberta; retorno físico separa ferramenta utilizável de quarentena. Contagem divergente exige aprovação central independente e não sobrepõe movimentos posteriores.
+`assets/js/nc-workflow.js` e `backend/carrinhos/NcStockDomain.gs` implementam solicitação pelo mecânico, separação, entrega pelo líder, aceite individual e fechamento da ocorrência exata. O líder também pode iniciar a reposição diretamente em Resolver NC, sem solicitação anterior. A baixa ocorre uma vez na entrega, no carrinho mãe da base da ocorrência. O mecânico recebe um aviso no app aberto e precisa aceitar para encerrar a NC. Recusa mantém a NC aberta; retorno físico separa ferramenta utilizável de quarentena. Contagem divergente exige aprovação central independente e não sobrepõe movimentos posteriores.
 
-O novo fluxo está habilitado **somente na demonstração**, por `VAMMO_NC_FLOW`. Antes de ativá-lo no oficial, é necessária a integração autenticada e atômica no servidor de estoque, incluindo proteção dos escritores antigos. Ver [NC-ESTOQUE.md](backend/carrinhos/NC-ESTOQUE.md). Não publicar o simulador como app oficial.
+O app oficial usa a API autenticada e atômica, com proteção dos escritores antigos. A demonstração usa as mesmas regras com dados fictícios locais. Ver [NC-ESTOQUE.md](backend/carrinhos/NC-ESTOQUE.md). Não publicar o simulador como app oficial. O ensaio do servidor é `node local/deploy-carrinhos.mjs`; somente `--release` publica, preservando backup e reversão.
 
-`camera-guide.js` oferece somente enquadramento e mantém a guia fora da foto capturada. O padrão de posições por ferramenta ainda precisa ser definido e aprovado em um carrinho real; ver [PADRAO-5S.md](local/PADRAO-5S.md). O cache do app do mecânico passou para `vammo-cart-sw-v3` com os quatro novos arquivos locais.
+`camera-guide.js` oferece somente enquadramento e mantém a guia fora da foto capturada. O padrão de posições por ferramenta ainda precisa ser definido e aprovado em um carrinho real; ver [PADRAO-5S.md](local/PADRAO-5S.md). O cache do mecânico inclui os módulos de NC e o aviso de recebimentos.
 
-Validação: `node local/nc-stock.test.cjs` para regras e autorização; `local/browser-nc-stock.js` na demo 8837 para o fluxo entre colaborador/líder/gestor e a guia da câmera.
+Validação: `node local/nc-stock.test.cjs` e `node local/nc-stock-adapters.test.cjs` para regras, autorização e persistência; `local/browser-nc-leader.js`, após `local/browser-setup.js` no servidor 8796, para a reposição direta e o aviso/aceite. `local/browser-demo-nc-leader.js` confere o mesmo fluxo no pacote gerado, servido em `8796/output/Vammo-Carrinhos-Demo-Offline/`.

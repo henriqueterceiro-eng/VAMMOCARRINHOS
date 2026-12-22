@@ -1,5 +1,5 @@
 /* Cache only assets owned by the mechanics app. Cross-origin requests pass through. */
-const CACHE = 'vammo-cart-sw-v6';
+const CACHE = 'vammo-cart-sw-v7';
 const ASSETS = [
   'vammo_cart_checkin.html', 'checkin.webmanifest',
   'assets/css/checkin.css', 'assets/css/interface.css',
@@ -8,6 +8,7 @@ const ASSETS = [
   'assets/js/qr-scanner.js', 'assets/vendor/jsQR.js', 'assets/vendor/qrcode.min.js',
   'assets/js/nc-workflow.js', 'assets/js/camera-guide.js',
   'assets/js/nc-checklist.js',
+  'assets/js/nc-inbox.js',
   'assets/img/cb45c2ffc504.png', 'assets/img/b7ca51a66c2a.png', 'assets/img/8b6cdbc01fec.png',
   'assets/fonts/fonts.css',
   'assets/fonts/215a93c696f44203.woff2', 'assets/fonts/2515494e8cc2ca07.woff2',

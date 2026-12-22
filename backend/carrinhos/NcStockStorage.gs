@@ -87,6 +87,22 @@ function ncFlowLoad_() {
   return { book:book, state:state, stock:stock, incidents:incidents, journal:journal, positions:positions, episodeRows:episodeRows, warnings:warnings };
 }
 function ncFlowCell_(value) { return { userEnteredValue: typeof value === 'number' ? { numberValue:value } : { stringValue:String(value == null ? '' : value) } }; }
+function ncFlowInbox_(actor){
+  if(actor.role!=='mechanic')ncFlowFail_('FORBIDDEN','A caixa de recebimentos pertence ao colaborador.');
+  var cache=CacheService.getScriptCache(),key='nc_flow_inbox_orders_v1',cached=cache.get(key),orders;
+  if(cached){try{orders=JSON.parse(cached);}catch(_){orders=null;}}
+  if(!orders){
+    orders={};var rows=ncFlowRows_(getSheet(),'NC_Fluxo').rows;
+    rows.slice(1).forEach(function(row){if(!row[0]&&!row[2])return;var entry;try{entry=JSON.parse(row[2]);}catch(_){ncFlowFail_('INVALID_JOURNAL','Não foi possível conferir os recebimentos. Tente atualizar novamente.');}
+      if(!entry||entry.version!==1||entry.key!==row[0])ncFlowFail_('INVALID_JOURNAL','O histórico precisa de conferência antes de atualizar os recebimentos.');
+      if(entry.order)orders[entry.order.id]=entry.order;
+    });
+    var delivered={};Object.keys(orders).forEach(function(id){var order=orders[id];if(order.status==='delivered')delivered[id]={id:order.id,cart:order.cart,tool:order.tool,qty:order.qty,requesterEmail:order.requesterEmail,status:order.status,deliveredAt:order.deliveredAt};});orders=delivered;
+    var encoded=JSON.stringify(orders);if(encoded.length<90000)cache.put(key,encoded,15);
+  }
+  var pending=Object.keys(orders).map(function(id){return orders[id];}).filter(function(order){return order.requesterEmail===actor.email&&order.status==='delivered';}).map(function(order){return {id:order.id,cart:order.cart,tool:order.tool,qty:order.qty,deliveredAt:order.deliveredAt};});
+  return out({ok:true,email:actor.email,deliveries:pending,count:pending.length,serverTime:new Date().toISOString()});
+}
 function ncFlowCommit_(store, execution, actor, command) {
   var before = store.state, after = execution.state, key = actor.email + '|' + command.operationId, requests = [], used = {};
   store.book.getSheets().forEach(function (s) { used[s.getSheetId()] = true; });
@@ -123,4 +139,5 @@ function ncFlowCommit_(store, execution, actor, command) {
   requests.push({ appendCells:{sheetId:journalId,rows:[{values:[key,entry.event.at,encoded].map(ncFlowCell_)}],fields:'userEnteredValue'} });
   var response = UrlFetchApp.fetch('https://sheets.googleapis.com/v4/spreadsheets/' + store.book.getId() + ':batchUpdate', { method:'post', contentType:'application/json', headers:{Authorization:'Bearer ' + ScriptApp.getOAuthToken()}, payload:JSON.stringify({requests:requests}), muteHttpExceptions:true });
   if (response.getResponseCode() !== 200) ncFlowFail_('COMMIT_UNCONFIRMED', 'Não foi possível confirmar a gravação. Atualize a consulta; repetir a mesma etapa preserva o registro original.');
+  var inboxCache=CacheService.getScriptCache();if(inboxCache.remove)inboxCache.remove('nc_flow_inbox_orders_v1');
 }

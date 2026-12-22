@@ -1564,7 +1564,7 @@ function openCartDetail(nome, recId) {
     html += `<div class="detail-section">
       <h4 style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
         <span>Não Conformidades (${n})</span>
-        ${n >= 2 ? `<button class="btn-sm btn-az" style="margin-left:auto;padding:6px 12px;font-size:11px;font-weight:800;" onclick="abrirResolverTodosModal('${nomeEsc}')">↻ Resolver Todas (${n})</button>` : ''}
+        ${n >= 2 ? `<button class="btn-sm btn-az" style="margin-left:auto;padding:6px 12px;font-size:11px;font-weight:800;" onclick="abrirResolverTodosModal('${nomeEsc}')">Resolver NCs (${n})</button>` : ''}
       </h4>
       ${st.ncAbertas.map(nc => {
         const ferrEsc = JSON.stringify(nc.ferramenta).replace(/"/g,'&quot;');
@@ -1573,7 +1573,7 @@ function openCartDetail(nome, recId) {
         return `<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.05);font-size:13px;flex-wrap:wrap;">
           <span class="badge ${nc.motivo === 'faltando' ? 'byw' : 'brd'}">${nc.motivo === 'faltando' ? 'Faltando' : 'Quebrado'}</span>
           <span style="flex:1;min-width:120px;">${nc.ferramenta}${quando ? ` <span style="color:var(--gr);font-size:10px;">· desde ${quando}</span>` : ''}</span>
-          <button class="btn-repor" style="padding:6px 14px;font-size:11.5px;font-weight:800;" onclick="reporFerramenta('', ${ferrEsc}, '${nomeEsc}', '${motivoEsc}')">↻ Resolver</button>
+          <button class="nc-resolve-entry" onclick="reporFerramenta('', ${ferrEsc}, '${nomeEsc}', '${motivoEsc}')">↻ Resolver</button>
         </div>`;
       }).join('')}
     </div>`;
@@ -4904,7 +4904,7 @@ function openDetail(id) {
       <h4 style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
         <span>Não Conformidades${ncs.length ? ` (${ncs.length})` : ''}</span>
         ${ncsAbertas.length ? `<span style="color:var(--gr);font-weight:400;text-transform:none;font-size:11px;">${ncsAbertas.length} aberta(s)</span>` : ''}
-        ${ncsAbertas.length >= 2 ? `<button class="btn-sm btn-az" style="margin-left:auto;padding:6px 12px;font-size:11px;font-weight:800;" onclick="abrirResolverTodosModal('${cartEscDetail}')">↻ Resolver Todas (${ncsAbertas.length})</button>` : ''}
+        ${ncsAbertas.length >= 2 ? `<button class="btn-sm btn-az" style="margin-left:auto;padding:6px 12px;font-size:11px;font-weight:800;" onclick="abrirResolverTodosModal('${cartEscDetail}')">Resolver NCs (${ncsAbertas.length})</button>` : ''}
       </h4>
       ${ncs.map(([k,v]) => {
         const aindaAberta = abertasSet.has(k);
@@ -4914,7 +4914,7 @@ function openDetail(id) {
           <span class="badge ${v.motivo === 'faltando' ? 'byw' : 'brd'}">${v.motivo === 'faltando' ? 'Faltando' : 'Quebrado'}</span>
           <span style="flex:1;min-width:120px;">${k}</span>
           ${aindaAberta
-            ? `<button class="btn-repor" style="padding:6px 14px;font-size:11.5px;font-weight:800;" onclick="reporFerramenta('${recIdEsc}', ${ferrEsc}, '${cartEsc}', '${motivoEsc}')">↻ Resolver</button>`
+            ? `<button class="nc-resolve-entry" onclick="reporFerramenta('${recIdEsc}', ${ferrEsc}, '${cartEsc}', '${motivoEsc}')">↻ Resolver</button>`
             : `<span style="color:var(--gn);font-size:11px;font-weight:700;">✅ Resolvida</span>`
           }
         </div>`;
@@ -4925,7 +4925,7 @@ function openDetail(id) {
         return `<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.05);font-size:13px;flex-wrap:wrap;">
           <span class="badge ${nc.motivo === 'faltando' ? 'byw' : 'brd'}">${nc.motivo === 'faltando' ? 'Faltando' : 'Quebrado'}</span>
           <span style="flex:1;min-width:120px;">${nc.ferramenta} <span style="color:var(--gr);font-size:10px;">· check-in anterior</span></span>
-          <button class="btn-repor" style="padding:6px 14px;font-size:11.5px;font-weight:800;" onclick="reporFerramenta('${recIdEsc}', ${ferrEsc}, '${cartEsc}', '${motivoEsc}')">↻ Resolver</button>
+          <button class="nc-resolve-entry" onclick="reporFerramenta('${recIdEsc}', ${ferrEsc}, '${cartEsc}', '${motivoEsc}')">↻ Resolver</button>
         </div>`;
       }).join('')}
     </div>

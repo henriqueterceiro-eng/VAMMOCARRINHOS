@@ -23,7 +23,25 @@ var NcStockDomain=(function(){
     if(previous){if(previous.fingerprint!==fingerprint)fail('IDEMPOTENCY_CONFLICT','Esta operação já foi usada com outros dados. Atualize a tela.');return {state:input,result:previous.result,replayed:true};}
     var state=JSON.parse(JSON.stringify(input)),kind=cmd.kind,at=new Date(now).toISOString(),order,result,event={id:id,kind:kind,at:at,actorEmail:actor.email};
     function ncFor(o){var nc=state.ncs.find(function(n){return snapshot(n)===o.ncKey;});if(!nc)fail('NC_CHANGED','A ocorrência mudou ou foi encerrada. A entrega precisa de conferência; nenhuma NC nova será fechada.');return nc;}
-    if(kind==='request'){
+    if(kind==='deliverForNC'){
+      leader(actor);
+      var deliveryNC=state.ncs.find(function(n){return snapshot(n)===cmd.ncKey;});
+      if(!deliveryNC||!canSee(actor,deliveryNC.base))fail('NOT_FOUND','Esta NC não está aberta em uma base autorizada.');
+      if(cmd.physicalConfirmed!==true)fail('PHYSICAL_CONFIRMATION','Confirme que entregou fisicamente uma unidade da ferramenta ao colaborador.');
+      var recipient=String(cmd.toEmail||'').trim().toLowerCase(),authorized=actor.deliveryRecipient;
+      if(!authorized||authorized.active!==true||authorized.email!==recipient)fail('INVALID_RECIPIENT','Selecione um colaborador ativo no cadastro.');
+      if(authorized.base&&authorized.base!==deliveryNC.base)fail('RECIPIENT_TEAM_MISMATCH','O colaborador está cadastrado em outra base. Confira o destinatário.');
+      var activeOrders=Object.keys(state.orders).map(function(k){return state.orders[k];}).filter(function(o){return o.ncKey===cmd.ncKey&&['requested','reserved','delivered','disputed'].includes(o.status);});
+      if(activeOrders.length>1)fail('INVALID_STATE','Há mais de uma reposição em andamento. Confira as entregas antes de continuar.');
+      order=activeOrders[0];
+      if((order?.id||'')!==String(cmd.expectedOrderId||'')||order&&order.version!==cmd.expectedVersion)fail('STALE_ORDER','A solicitação mudou. Atualize a NC antes de registrar a entrega.');
+      if(order&&order.requesterEmail!==recipient)fail('RECIPIENT_MISMATCH','A solicitação pertence a outro destinatário. Confira ou cancele a solicitação antes de trocar quem recebe.');
+      if(order&&['delivered','disputed'].includes(order.status))fail('INVALID_STATE','Já existe entrega para esta NC. Confira o aceite ou o retorno antes de entregar outra unidade.');
+      var reservedForThis=order?.status==='reserved'?order.qty:0;
+      if(stock(state,deliveryNC.base,deliveryNC.ferramenta)-held(state,deliveryNC.base,deliveryNC.ferramenta)+reservedForThis<1)fail('INSUFFICIENT_STOCK','Sem saldo disponível no carrinho mãe. Confira o estoque antes de entregar.');
+      if(!order){order={id:'REQ-'+id,base:deliveryNC.base,cart:deliveryNC.carrinho,tool:deliveryNC.ferramenta,ncKey:cmd.ncKey,requesterEmail:recipient,requestedBy:actor.email,qty:1,status:'requested',version:1,requestedAt:at};state.orders[order.id]=order;}
+      order.status='delivered';order.version++;order.deliveredBy=actor.email;order.deliveredAt=at;changeStock(state,order.base,order.tool,-order.qty);result=order;event.delta=-order.qty;
+    }else if(kind==='request'){
       if(actor.role!=='mechanic')fail('FORBIDDEN','A solicitação deve ser aberta pelo colaborador que receberá a ferramenta.');
       var nc=state.ncs.find(function(n){return snapshot(n)===cmd.ncKey;});if(!nc||!canSee(actor,nc.base)||Array.isArray(actor.carts)&&actor.carts.indexOf(nc.carrinho)<0)fail('NOT_FOUND','Esta NC não está aberta para um carrinho sob sua responsabilidade.');
       if(cmd.qty!==1)fail('INVALID_QUANTITY','Cada ocorrência solicita uma unidade da ferramenta indicada.');
@@ -75,7 +93,7 @@ var NcStockDomain=(function(){
       var delta=adjustment.counted-adjustment.previous;state.inventory[adjustment.base][adjustment.tool]=adjustment.counted;state.stockVersions[adjustment.base+'|'+adjustment.tool]=version(state,adjustment.base,adjustment.tool)+1;adjustment.status='approved';adjustment.approvedBy=actor.email;adjustment.approvedAt=at;result=adjustment;event.base=adjustment.base;event.tool=adjustment.tool;event.delta=delta;
     }else{
       order=state.orders[cmd.orderId];if(!order||!canSee(actor,order.base))fail('NOT_FOUND','Solicitação fora da sua equipe.');
-      if(['accept','reject'].indexOf(kind)>=0)own(actor,order);else if(kind==='cancel'){if(actor.role==='mechanic')own(actor,order);else leader(actor);}else leader(actor);
+      if(['accept','reject'].indexOf(kind)>=0){if(actor.role!=='mechanic')fail('FORBIDDEN','O recebimento precisa ser conferido no app do mecânico destinatário.');own(actor,order);}else if(kind==='cancel'){if(actor.role==='mechanic')own(actor,order);else leader(actor);}else leader(actor);
       if(order.version!==cmd.expectedVersion)fail('STALE_ORDER','Esta solicitação mudou. Atualize antes de continuar.');
       if(kind==='reserve'){
         if(order.status!=='requested')fail('INVALID_STATE','A solicitação não está aguardando separação.');ncFor(order);

@@ -60,11 +60,19 @@
     if(String(input._action).startsWith('ncFlow.')){
       const ncs=state.ncs.map(n=>({...n,base:state.carts.find(c=>AgentDomain.cart(c.nome)===AgentDomain.cart(n.carrinho))?.base||AgentDomain.base(n.carrinho)}));
       if(!state.ncFlow)state.ncFlow=NcStockDomain.create(state.estoque,ncs);state.ncFlow.ncs=ncs;
-      if(input._action==='ncFlow.execute'){
-        const transaction=NcStockDomain.execute(state.ncFlow,user,input.command,Date.now());state.ncFlow=transaction.state;state.estoque=transaction.state.inventory;state.ncs=transaction.state.ncs;save(state);
-        return {ok:true,result:transaction.result,replayed:transaction.replayed,...NcStockDomain.read(state.ncFlow,user)};
+      const recipients=user.role==='mechanic'?[]:state.people.filter(person=>person.active&&(user.central||!person.base||user.bases.includes(person.base)));
+      if(input._action==='ncFlow.inbox'){
+        if(user.role!=='mechanic')throw Object.assign(new Error('Entre como o mecânico destinatário.'),{code:'FORBIDDEN'});
+        const deliveries=Object.values(state.ncFlow.orders).filter(order=>order.status==='delivered'&&order.requesterEmail===user.email);
+        return {ok:true,email:user.email,deliveries,count:deliveries.length};
       }
-      save(state);return {ok:true,...NcStockDomain.read(state.ncFlow,user)};
+      if(input._action==='ncFlow.execute'){
+        if(input.command.kind==='deliverForNC')user.deliveryRecipient=recipients.find(person=>person.email===input.command.toEmail);
+        const transaction=NcStockDomain.execute(state.ncFlow,user,input.command,Date.now());state.ncFlow=transaction.state;state.estoque=transaction.state.inventory;state.ncs=transaction.state.ncs;save(state);
+        return {ok:true,result:transaction.result,replayed:transaction.replayed,recipients,...NcStockDomain.read(state.ncFlow,user)};
+      }
+      if(input._action==='ncFlow.operation'){const receipt=state.ncFlow.operations[user.email+'|'+input.operationId];return {ok:true,confirmed:!!receipt,result:receipt?.result,recipients,...NcStockDomain.read(state.ncFlow,user)};}
+      save(state);return {ok:true,recipients,...NcStockDomain.read(state.ncFlow,user)};
     }
     const app=phoneApp();
     if(input._action==='phones.list'){

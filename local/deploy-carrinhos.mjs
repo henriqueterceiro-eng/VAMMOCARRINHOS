@@ -26,10 +26,10 @@ try{
   let health;
   for(let attempt=0;attempt<6;attempt++){
     health=await(await fetch(base+'?action=ncFlow.health')).json();
-    if(health.ok===true&&health.atomic===true&&health.legacyStockWrites===false&&health.toolPhotoRequired===true&&health.automaticMissingRequests===true)break;
+    if(health.ok===true&&health.atomic===true&&health.legacyStockWrites===false&&health.toolPhotoRequired===true&&health.automaticMissingRequests===true&&health.leaderResolution===true&&health.mechanicInbox===true)break;
     if(attempt<5)await new Promise(resolve=>setTimeout(resolve,3000));
   }
-  if(health.ok!==true||health.atomic!==true||health.legacyStockWrites!==false||health.toolPhotoRequired!==true||health.automaticMissingRequests!==true)throw new Error('O servidor não confirmou o fluxo com foto e solicitação automática.');
+  if(health.ok!==true||health.atomic!==true||health.legacyStockWrites!==false||health.toolPhotoRequired!==true||health.automaticMissingRequests!==true||health.leaderResolution!==true||health.mechanicInbox!==true)throw new Error('O servidor não confirmou o fluxo com foto, reposição pelo líder e aviso ao mecânico.');
   const denied=await(await fetch(base,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({_action:'ncFlow.list',credential:''})})).json();
   if(denied.error?.code!=='AUTH_REQUIRED')throw new Error('A autenticação não foi confirmada.');
   const old=await(await fetch(base+'?action=reporNC')).json();

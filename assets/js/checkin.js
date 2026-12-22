@@ -844,6 +844,7 @@ function authedAs(email, name) {
   }
   S.mecanico = e;
   setStoredUser({ email: e, name: name || emailDisplayName(e), ts: new Date().toISOString() });
+  document.dispatchEvent(new Event('vammo:user-authenticated'));
   updateUserChip();
   const r = rascunhoPendente(e);
   if (r) { retomaRascunho(r); return true; } // recarregou no meio de uma operação (fix 13/11)

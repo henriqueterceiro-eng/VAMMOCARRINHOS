@@ -3,9 +3,9 @@
 (function(){
   if(window.VAMMO_NC_FLOW===false)return;
   const mechanic=document.body.classList.contains('app-checkin'),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const state={data:null,base:'Mooca',history:false,historyCart:'',historyPerson:'',loading:null,busy:false,generation:0,pending:new Map(),pendingMeta:new Map(),context:null,freshCustody:false};
+  const state={data:null,base:'Mooca',history:false,historyCart:'',historyPerson:'',loading:null,busy:false,generation:0,pending:new Map(),pendingMeta:new Map(),context:null,freshCustody:false,inbox:false};
   const labels={requested:'Solicitada',reserved:'Separada',delivered:'Aguardando seu aceite',accepted:'Recebimento confirmado · NC resolvida',disputed:'Entrega em divergência',returned:'Retorno conferido · NC aberta',cancelled:'Solicitação cancelada'};
-  const eventLabels={found:'Ferramenta encontrada · NC resolvida',damage:'Avaria registrada com foto',request:'Solicitação',reserve:'Separação',deliver:'Saída para entrega',accept:'Aceite do colaborador',reject:'Divergência no recebimento',return:'Retorno físico',cancel:'Cancelamento',count:'Contagem informada',approveCount:'Ajuste aprovado'};
+  const eventLabels={found:'Ferramenta encontrada · NC resolvida',damage:'Avaria registrada com foto',request:'Solicitação',reserve:'Separação',deliver:'Saída para entrega',accept:'Aceite do colaborador',reject:'Divergência no recebimento',return:'Retorno físico',cancel:'Cancelamento',count:'Contagem informada',approveCount:'Ajuste aprovado',deliverForNC:'Entrega de reposição'};
   const tokenKey='vammo_nc_credential';
   const ncKey=nc=>[nc.carrinho,nc.ferramenta,nc.recId||nc.id||'',nc.ts||''].join('|');
   const pendingKey='vammo_nc_operations';
@@ -26,7 +26,7 @@
   }
   async function reconcilePending(){
     for(const [key,id] of [...state.pending].slice(0,5)){
-      const meta=state.pendingMeta.get(key);if(!meta||!['found','accept'].includes(meta.kind))continue;
+      const meta=state.pendingMeta.get(key);if(!meta||!['found','accept','deliverForNC'].includes(meta.kind))continue;
       const generation=state.generation;
       try{const data=await api('operation',{operationId:id});if(generation!==state.generation)return;
         if(data.confirmed){state.data=data;updateChecklist(data.result,meta);state.pending.delete(key);state.pendingMeta.delete(key);savePending();}
@@ -75,6 +75,7 @@
       state.lastSnapshot=snapshot;if(!Object.keys(data.inventory).includes(state.base))state.base=Object.keys(data.inventory)[0]||'';
       if(changed)render();
       if(state.pending.size)message('Há etapas sem confirmação. Use Conferir confirmação antes de repetir.',true);
+      return state.data;
     }catch(e){if(generation===state.generation){if(e.code==='AUTH_REQUIRED'){if(mechanic)sessionStorage.removeItem(tokenKey);auth(mechanic?document.getElementById('ncf-dialog-body'):document.querySelector('#panel-nc.active')?document.getElementById('nc-workflow-root'):document.getElementById('stock-control-root'))}message(e.message,true)}}finally{if(generation===state.generation)state.loading=null}})();
     return state.loading;
   }
@@ -89,7 +90,8 @@
       state.data=data;updateChecklist(data.result,state.pendingMeta.get(key),context.reference);
       state.pending.delete(key);state.pendingMeta.delete(key);savePending();render();
       if(!mechanic){syncNCsComServidor(true);syncEstoqueFromGAS()}
-      message(kind==='found'?'Ferramenta encontrada registrada. A NC foi resolvida sem movimentar o estoque.':kind==='accept'?'Recebimento registrado. A ocorrência vinculada foi resolvida.':kind==='deliver'?'Entrega registrada. A NC continua aberta até o aceite do colaborador.':'Etapa registrada.');return true;
+      document.dispatchEvent(new Event('vammo:nc-updated'));
+      message(kind==='found'?'Ferramenta encontrada registrada. A NC foi resolvida sem movimentar o estoque.':kind==='accept'?'Recebimento registrado. A ocorrência vinculada foi resolvida.':['deliver','deliverForNC'].includes(kind)?'Entrega registrada. A NC continua aberta até o aceite do colaborador.':'Etapa registrada.');return data;
     }catch(e){
       if(e.code&&!['COMMIT_UNCONFIRMED','SERVICE_UNAVAILABLE','BUSY','AUTH_UNAVAILABLE'].includes(e.code)){state.pending.delete(key);state.pendingMeta.delete(key);savePending()}
       if(generation===state.generation){if(['STALE_ORDER','STALE_COUNT','NC_CHANGED'].includes(e.code))await refresh();message(e.message,true)}return false;
@@ -122,6 +124,7 @@
     if(!state.data)return;
     if(mechanic){
       const root=document.getElementById('ncf-dialog-body');if(!document.getElementById('ncf-dialog').open)return;
+      if(state.inbox){const deliveries=state.data.orders.filter(order=>order.status==='delivered');root.innerHTML='<h2>Conferir recebimentos</h2><p>Confira a ferramenta entregue. A NC será resolvida quando você aceitar.</p><p class="ncf-status" role="status"></p>'+deliveries.map(orderCard).join('')+(!deliveries.length?'<p>Todos os recebimentos foram conferidos.</p>':'');return;}
       const context=state.context,ncs=state.data.ncs.filter(n=>!context||(n.carrinho===context.cart&&(!context.tool||n.ferramenta===context.tool))),orders=state.data.orders.filter(o=>!context||o.cart===context.cart);
       const scopeBlocked=context&&state.data.actor.unassigned&&!(state.data.actor.carts||[]).includes(context.cart);
       let empty='Sem NC aberta nesta seleção.';
@@ -135,12 +138,14 @@
       }).join('')+(!ncs.length?'<p>'+esc(empty)+'</p>':'')+'</div>'+(context?button('Voltar ao checklist','back-checklist'):'')+'<p class="ncf-muted">Encontrada fecha a falta após sua confirmação e mantém o saldo do carrinho mãe. Reposição só encerra a NC no aceite da entrega.</p>';return;
     }
     const scoped=state.data.orders.filter(o=>o.base===state.base&&(!state.history||(!state.historyCart||o.cart===state.historyCart)&&(!state.historyPerson||o.requesterEmail===state.historyPerson))),active=scoped.filter(o=>['requested','reserved','delivered','disputed'].includes(o.status));
-    document.getElementById('nc-workflow-root').innerHTML='<div class="ncf-heading"><div><h1>Reposições com aceite</h1><p>O líder entrega. O colaborador confere. A NC fecha no aceite.</p></div>'+baseControl()+'</div><p class="ncf-status" role="status"></p><ol class="ncf-steps"><li>Solicitação</li><li>Separação</li><li>Entrega</li><li>Aceite e resolução</li></ol><div class="ncf-toolbar"><strong>'+active.length+' em andamento</strong>'+button(state.history?'Ver em andamento':'Ver histórico','history')+button('Atualizar','refresh')+'</div><div class="ncf-orders">'+(state.history?scoped.filter(o=>!active.includes(o)):active).slice().reverse().map(orderCard).join('')+'</div>'+(!active.length&&!state.history?'<div class="ncf-empty">Nenhuma reposição em andamento. O mecânico pode solicitar no próprio app.</div>':'')+'<h2>Ocorrências abertas</h2><div class="ncf-open-ncs">'+state.data.ncs.filter(n=>n.base===state.base).map(n=>'<article class="ncf-open-nc"><strong>'+esc(n.carrinho)+' · '+esc(n.ferramenta)+'</strong><p>'+(n.motivo==='faltando'?'Em falta':'Avaria registrada')+'</p><small>'+(active.some(o=>o.ncKey===ncKey(n))?'Reposição em andamento.':'Aguardando solicitação do colaborador.')+'</small>'+button('Investigar NC','investigate',n.carrinho)+'</article>').join('')+'</div>'+ledger();
+    document.getElementById('nc-workflow-root').innerHTML='<div class="ncf-heading"><div><h1>Não conformidades</h1><p>Escolha Resolver NC. A reposição só encerra a ocorrência depois do aceite do mecânico.</p></div>'+baseControl()+'</div><p class="ncf-status" role="status"></p><ol class="ncf-steps"><li>Ação do líder</li><li>Entrega ao mecânico</li><li>Aceite e resolução</li></ol><div class="ncf-toolbar"><strong>'+active.length+' em andamento</strong>'+button(state.history?'Ver em andamento':'Ver histórico','history')+button('Atualizar','refresh')+'</div><div class="ncf-orders">'+(state.history?scoped.filter(o=>!active.includes(o)):active).slice().reverse().map(orderCard).join('')+'</div>'+(!active.length&&!state.history?'<div class="ncf-empty">Nenhuma reposição em andamento. Escolha Resolver NC em uma ocorrência abaixo.</div>':'')+'<h2>Ocorrências abertas</h2><div class="ncf-open-ncs">'+state.data.ncs.filter(n=>n.base===state.base).map(n=>'<article class="ncf-open-nc"><strong>'+esc(n.carrinho)+' · '+esc(n.ferramenta)+'</strong><p>'+(n.motivo==='faltando'?'Em falta':'Avaria registrada')+'</p><small>'+(active.some(o=>o.ncKey===ncKey(n))?'Reposição em andamento.':'Use Resolver NC para conferir ou repor esta ferramenta.')+'</small>'+'<button type="button" class="nc-resolve-entry" data-nc-leader-cart="'+esc(n.carrinho)+'" data-nc-leader-tool="'+esc(n.ferramenta)+'">Resolver NC</button>'+button('Investigar NC','investigate',n.carrinho)+'</article>').join('')+'</div>'+ledger();
     const rows=state.data.inventory[state.base]||[],pending=state.data.adjustments.filter(a=>a.base===state.base&&a.status==='pending');
     document.getElementById('stock-control-root').innerHTML='<div class="ncf-heading"><div><h1>Carrinho mãe</h1><p>Cada saída tem destino e recebimento. Ajustes exigem outra pessoa.</p></div>'+baseControl()+'</div><p class="ncf-status" role="status"></p><p class="ncf-stock-help">Separar reserva o saldo. Entregar dá uma única baixa. O aceite resolve a NC. Nenhuma recusa devolve saldo sem conferência física.</p><div class="ncf-table-scroll"><table><thead><tr><th>Ferramenta</th><th>Saldo registrado</th><th>Separado</th><th>Disponível</th><th>Aguardando aceite</th><th>Conferência</th></tr></thead><tbody>'+rows.map(row=>'<tr><th>'+esc(row.tool)+(row.quarantine?'<small>'+row.quarantine+' em quarentena</small>':'')+'</th><td>'+row.physical+'</td><td>'+row.reserved+'</td><td class="'+(row.available<=0?'ncf-zero':'')+'">'+row.available+'</td><td>'+row.pending+'</td><td>'+button('Informar contagem','count',row.tool,'data-base="'+esc(state.base)+'"')+'</td></tr>').join('')+'</tbody></table></div><h2>Divergências aguardando conferência</h2>'+pending.map(a=>'<article class="ncf-open-nc"><strong>'+esc(a.tool)+'</strong><p>Saldo no momento: '+a.previous+' · contado: '+a.counted+'</p><p>'+esc(a.note)+'</p><small>Informado por '+esc(a.requestedBy)+'</small>'+(state.data.actor.central&&state.data.actor.email!==a.requestedBy?button('Conferir e aprovar ajuste','approveCount',a.id):'<p class="ncf-muted">A gestão central deve conferir. Quem contou não pode aprovar o próprio ajuste.</p>')+'</article>').join('')+(!pending.length?'<p class="ncf-muted">Nenhuma divergência aguardando conferência.</p>':'')+ledger();
   }
   async function open(){const dialog=document.getElementById('ncf-dialog');if(!dialog.open)dialog.showModal();await refresh();render()}
+  async function openInbox(){state.context=null;state.inbox=true;await open();}
   async function resolveTool(tool){
+    state.inbox=false;
     state.context={cart:S.carrinho,tool,cartGeneration:_cartGeneration};state.freshCustody=true;
     await open();render();
   }
@@ -160,7 +165,7 @@
     document.getElementById('ncf-form').onsubmit=async event=>{event.preventDefault();if(state.busy)return;let photo='';if(kind==='found'){const file=document.getElementById('ncf-evidence-photo').files[0];if(!file||file.size>25*1024*1024){message('Anexe uma foto de até 25 MB.',true);return}try{photo=await fileToResizedDataUrl(file,960,0.65)}catch(_){message('Não foi possível preparar a foto.',true);return}}const props=order?{orderId:id,expectedVersion:order.version}:nc?{ncKey:id,...(kind==='found'?{}:{qty:1})}:kind==='count'?{base,tool:id,counted:Number(document.getElementById('ncf-count').value)}:{adjustmentId:id};const physical=document.getElementById('ncf-physical'),note=document.getElementById('ncf-note');if(physical)props.physicalConfirmed=physical.checked;if(note)props.note=note.value;if(photo)props.photo=photo;if(kind==='return')props.condition=document.getElementById('ncf-condition').value;const submit=event.target.querySelector('button');submit.disabled=true;try{if(await execute(kind,props))modal.close()}finally{submit.disabled=false}};
     modal.showModal();
   }
-  function clearSession(){state.generation++;state.data=null;state.lastSnapshot='';state.loading=null;state.busy=false;state.pending.clear();state.pendingMeta.clear();state.context=null;sessionStorage.removeItem(tokenKey);sessionStorage.removeItem(pendingKey);document.getElementById('ncf-action')?.close();document.getElementById('ncf-dialog')?.close();document.querySelectorAll('#nc-workflow-root,#stock-control-root,#ncf-dialog-body').forEach(root=>root.replaceChildren())}
+  function clearSession(){state.generation++;state.data=null;state.lastSnapshot='';state.loading=null;state.busy=false;state.pending.clear();state.pendingMeta.clear();state.context=null;state.inbox=false;sessionStorage.removeItem(tokenKey);sessionStorage.removeItem(pendingKey);document.getElementById('ncf-action')?.close();document.getElementById('ncf-dialog')?.close();document.querySelectorAll('#nc-workflow-root,#stock-control-root,#ncf-dialog-body').forEach(root=>root.replaceChildren())}
   function init(){
     document.body.classList.add('nc-flow-enabled');
     document.body.insertAdjacentHTML('beforeend','<dialog class="ncf-dialog" id="ncf-dialog"><div class="ncf-dialog-close">'+button('Fechar reposições','close')+'</div><div id="ncf-dialog-body"></div></dialog><dialog class="ncf-dialog ncf-action-dialog" id="ncf-action"><div class="ncf-dialog-close">'+button('Voltar','close-action')+'</div><div class="ncf-action-body"></div></dialog>');
@@ -176,11 +181,13 @@
       ['reporFerramenta','confirmRepor','executaRepor'].forEach(name=>{window[name]=()=>{showPanel('nc');message('A reposição agora exige solicitação e aceite do colaborador.')}});
       ['resetNCsOnly','resetTestData'].forEach(name=>{window[name]=()=>{showPanel('nc');message('O histórico é preservado. Resolva a ocorrência pelo recebimento da reposição.')}});
     }
-    document.addEventListener('click',async event=>{const b=event.target.closest('[data-ncf]');if(!b||b.disabled)return;const kind=b.dataset.ncf,id=b.dataset.id;if(kind==='investigate'&&!mechanic){VammoAgent.investigateCart(id);return}if(kind==='reconcile'){await refresh();return}if(kind==='back-checklist'){backToChecklist();return}if(kind==='after-checkin'&&mechanic){if(S._serverConfirmedId!==S._saved?.id)return;state.context={cart:S.carrinho,tool:'',cartGeneration:_cartGeneration};state.freshCustody=true;await open();render();return}if(kind==='open'){state.context=null;state.freshCustody=true;open();return}if(kind==='close'){document.getElementById('ncf-dialog').close();return}if(kind==='close-action'){if(!state.busy)document.getElementById('ncf-action').close();return}if(kind==='refresh'){refresh();return}if(kind==='history'){state.history=!state.history;state.historyCart='';state.historyPerson='';render();return}if(kind==='reserve'){const o=state.data.orders.find(o=>o.id===id);if(o)await execute('reserve',{orderId:id,expectedVersion:o.version});return}if(state.data)form(kind,id,b.dataset.base)});
+    document.addEventListener('click',async event=>{const b=event.target.closest('[data-ncf]');if(!b||b.disabled)return;const kind=b.dataset.ncf,id=b.dataset.id;if(kind==='investigate'&&!mechanic){VammoAgent.investigateCart(id);return}if(kind==='reconcile'){await refresh();return}if(kind==='back-checklist'){backToChecklist();return}if(kind==='after-checkin'&&mechanic){if(S._serverConfirmedId!==S._saved?.id)return;state.context={cart:S.carrinho,tool:'',cartGeneration:_cartGeneration};state.freshCustody=true;await open();render();return}if(kind==='open'){state.context=null;state.inbox=false;state.freshCustody=true;open();return}if(kind==='close'){document.getElementById('ncf-dialog').close();return}if(kind==='close-action'){if(!state.busy)document.getElementById('ncf-action').close();return}if(kind==='refresh'){refresh();return}if(kind==='history'){state.history=!state.history;state.historyCart='';state.historyPerson='';render();return}if(kind==='reserve'){const o=state.data.orders.find(o=>o.id===id);if(o)await execute('reserve',{orderId:id,expectedVersion:o.version});return}if(state.data)form(kind,id,b.dataset.base)});
     document.addEventListener('change',event=>{if(event.target.matches('.ncf-base')){state.base=event.target.value;render()}});
     document.addEventListener('vammo:logout',clearSession);
     setInterval(()=>{if(!document.getElementById('ncf-action').open&&(document.getElementById('ncf-dialog').open||document.querySelector('#panel-nc.active')||document.querySelector('#panel-estoque.active')))refresh()},10000);
   }
-  window.VammoNCFlow={open,refresh,setCredential,resolveTool};
+  function pendingFor(cart,tool){return [...state.pendingMeta.values()].find(meta=>meta.cart===cart&&(!tool||meta.tool===tool));}
+  async function retryPending(cart,tool){const pending=pendingFor(cart,tool);return pending?execute(pending.kind,pending.props):false;}
+  window.VammoNCFlow={open,openInbox,refresh,setCredential,resolveTool,execute,pendingFor,retryPending,data:()=>state.data};
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();
