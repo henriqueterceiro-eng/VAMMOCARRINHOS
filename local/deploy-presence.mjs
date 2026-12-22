@@ -8,6 +8,7 @@ const projectId = '1C_QQpi4ZyhS7PkfQhCCD9hC6z5J6WTy0t7F8jBzgzTfYLimPDiMo3BJ7';
 const deploymentId = 'AKfycbz-yRCeTwX-zxgUVSTAdaRe6ILlnkYgasqBK_lrTMoDFrRnatFQl7YLSYoHZ774ekmIlA';
 const root = path.resolve('backend/presence');
 const release = process.argv.includes('--release');
+const expectNcOff = process.argv.includes('--expect-nc-off');
 const token = await googleAccessToken();
 const json = async (url, method = 'GET', body) => {
   const response = await fetch('https://script.googleapis.com/v1/projects/' + projectId + url, {
@@ -45,11 +46,11 @@ await fs.mkdir('local/presence-remote/release-backup', { recursive: true });
 await fs.writeFile('local/presence-remote/release-backup/content.json', JSON.stringify(remote));
 await fs.writeFile('local/presence-remote/release-backup/deployment.json', JSON.stringify(previous));
 await json('/content', 'PUT', { files });
-const version = await json('/versions', 'POST', { description: 'Desliga o status de moto por mecânico (osStatus) e tira a chave do Metabase do código; Metabase só para o cadastro de mecânicos' });
+const version = await json('/versions', 'POST', { description: 'IAgo: controle de NCs e consumo por base; orçamento compartilhado de US$43/mês; NCs desligadas por padrão' });
 try {
   await json('/deployments/' + deploymentId, 'PUT', { deploymentConfig: { ...previous.deploymentConfig, versionNumber: version.versionNumber, description: 'Gestão de celulares e alertas · '+new Date().toISOString().slice(0,10) } });
   const base = 'https://script.google.com/macros/s/' + deploymentId + '/exec';
-  for (const action of ['phones.list','phones.access','phones.approvers.save','phones.enroll','phones.enroll.options','phones.location','phones.transfer','phones.reconcile','phones.lifecycle.detail','phones.lifecycle.execute','phones.lifecycle.reconcile','agent.settings','agent.cart','agent.cart.analyze','agent.cart.status']) {
+  for (const action of ['phones.list','phones.access','phones.approvers.save','phones.enroll','phones.enroll.options','phones.location','phones.transfer','phones.reconcile','phones.lifecycle.detail','phones.lifecycle.execute','phones.lifecycle.reconcile','agent.settings','agent.base.settings','agent.list','agent.scan','agent.cart','agent.cart.analyze','agent.cart.status']) {
     const response = await fetch(base, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify({ _action: action, credential: '' }) });
     const data = await response.json();
     if (data.ok !== false || data.error?.code !== 'AUTH_REQUIRED') throw new Error('O conector não confirmou a exigência de autenticação em '+action+'.');
@@ -57,13 +58,15 @@ try {
   let health;
   for(let attempt=0;attempt<6;attempt++){
     try{health=await(await fetch(base+'?action=phones.health')).json();}catch(_){health=null;}
-    if(health?.ok===true&&health.lifecycle===true&&health.physicalInventory===true&&health.repairReturn===true&&health.automaticDeviceNames===true&&health.damageApproval===true&&health.offboarding===true&&health.enrollment===true)break;
+    if(health?.ok===true&&health.lifecycle===true&&health.physicalInventory===true&&health.repairReturn===true&&health.automaticDeviceNames===true&&health.damageApproval===true&&health.offboarding===true&&health.enrollment===true&&health.iagoBudget===true&&health.iagoBaseControls===true&&health.iagoMonthlyLimitUSD===43&&(!expectNcOff||health.iagoNcEnabledBaseCount===0))break;
     if(attempt<5)await new Promise(resolve=>setTimeout(resolve,3000));
   }
   if(health?.ok!==true||health.lifecycle!==true||health.physicalInventory!==true||health.repairReturn!==true||health.automaticDeviceNames!==true||health.damageApproval!==true||health.offboarding!==true||health.enrollment!==true)throw new Error('O conector não confirmou o inventário físico, o conserto, os nomes automáticos, a aprovação da avaria, o desligamento e o cadastro com QR.');
+  if(health.iagoBudget!==true||health.iagoBaseControls!==true||health.iagoMonthlyLimitUSD!==43)throw new Error('O conector não confirmou os controles por base e o orçamento de US$43 do IAgo.');
+  if(expectNcOff&&health.iagoNcEnabledBaseCount!==0)throw new Error('A publicação exige análises de NCs desligadas em todas as bases.');
   // The dismissal list depends on the Metabase key in the script properties: report it, never hide it.
   if(health.offboardingSource!=='ok')console.warn('Aviso: a consulta de desligamentos respondeu "'+health.offboardingSource+'". Confira a propriedade METABASE_API_KEY do conector.');
-  const report = { version: version.versionNumber, previousVersion: previous.deploymentConfig.versionNumber, deploymentId, bundleHash: summary.bundleHash, authRequired: true, lifecycle:true,automaticDeviceNames:true,damageApproval:true,offboarding:true,enrollment:true,offboardingSource:health.offboardingSource,realDeviceWrites: 0 };
+  const report = { version: version.versionNumber, previousVersion: previous.deploymentConfig.versionNumber, deploymentId, bundleHash: summary.bundleHash, authRequired: true, lifecycle:true,automaticDeviceNames:true,damageApproval:true,offboarding:true,enrollment:true,offboardingSource:health.offboardingSource,iagoBudget:health.iagoBudget,iagoBaseControls:health.iagoBaseControls,iagoNcEnabledBaseCount:health.iagoNcEnabledBaseCount,iagoMonthlyLimitUSD:health.iagoMonthlyLimitUSD,realDeviceWrites: 0 };
   await fs.writeFile('local/presence-remote/release-backup/result.json', JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report));
 } catch (error) {

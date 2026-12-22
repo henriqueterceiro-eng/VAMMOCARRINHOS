@@ -4,6 +4,25 @@
 .agent-header p, .cart-workspace-header p { color:#526b7e; line-height:1.5; max-width:610px; }
 .agent-eyebrow, .cart-eyebrow { color:#006a8f!important; font-size:11px; font-weight:700; letter-spacing:1.5px; text-transform:uppercase; }
 .agent-header button { flex-shrink:0; }
+.iago-brand { display:flex; align-items:center; gap:20px; min-width:0; }
+.iago-brand>img { flex-shrink:0; object-fit:contain; }
+.iago-brand h1 { letter-spacing:-1px; }
+.iago-budget { display:flex; flex-wrap:wrap; gap:12px 26px; margin:0 0 24px; padding:16px 20px; border:1px solid #c9dfe9; border-radius:10px; background:#f5fafc; color:#122f43; }
+.iago-budget>div { min-width:110px; }
+.iago-budget small { display:block; color:#526b7e; margin-bottom:5px; }
+.iago-budget strong { font-size:18px; }
+.iago-budget>p { flex-basis:100%; font-size:12px; line-height:1.5; margin:0; color:#526b7e; }
+.iago-bases { margin:0 0 28px; }
+.iago-bases>h2 { margin:0 0 8px; font-size:21px; }
+.iago-bases>p { font-size:13px; color:#526b7e; line-height:1.6; }
+.iago-base-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr)); gap:12px; }
+.iago-base-card { padding:16px; border:1px solid #d8e4eb; border-radius:8px; background:white; min-width:0; }
+.iago-base-card h3 { margin:0 0 8px; font-size:17px; }
+.iago-base-card p { margin:8px 0; font-size:12px; color:#526b7e; line-height:1.6; }
+.iago-base-card button { width:100%; min-height:44px; margin-top:8px; }
+.iago-base-status { display:inline-block; padding:4px 8px; border-radius:5px; background:#eef2f5; color:#4d6474; font-size:12px; }
+.iago-base-status.enabled { background:#e4f3ea; color:#19633b; }
+@media(max-width:680px) { .iago-brand { gap:12px; } .iago-brand>img { width:72px; height:72px; } .iago-budget { gap:14px 20px; padding:14px; } }
 .agent-health { display:flex; align-items:center; gap:12px; padding:16px 20px; background:#edf3f7; border:1px solid #d8e4ec; border-radius:12px; margin-bottom:20px; }
 .agent-health p { margin:3px 0 0; font-size:12px; color:#526b7e; }
 .agent-health-dot { width:10px; height:10px; border-radius:50%; background:#a57626; flex-shrink:0; }

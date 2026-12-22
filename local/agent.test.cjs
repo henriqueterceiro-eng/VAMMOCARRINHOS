@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const crypto = require('node:crypto');
 const ctx = vm.createContext({ console });
-for (const file of ['PhonesDomain', 'AgentDomain', 'AgentStorage', 'AgentVision', 'AgentManual', 'AgentApi']) vm.runInContext(fs.readFileSync('backend/presence/' + file + '.gs', 'utf8'), ctx);
+for (const file of ['PhonesDomain', 'AgentDomain', 'AgentStorage', 'AgentControls', 'AgentBilling', 'AgentVision', 'AgentManual', 'AgentApi']) vm.runInContext(fs.readFileSync('backend/presence/' + file + '.gs', 'utf8'), ctx);
 const domain = ctx.AgentDomain, now = Date.parse('2026-12-14T18:00:00Z');
 let count = 0;
 function check(name, run) { run(); count++; console.log('PASS', name); }
@@ -56,6 +56,9 @@ ctx.UrlFetchApp={fetch:(address,options)=>{
   assert.equal(address,'https://api.openai.com/v1/responses'); payload=JSON.parse(options.payload);
   return {getResponseCode:()=>200,getContentText:()=>JSON.stringify({status:completed?'completed':'incomplete',output:[{content:[{type:'output_text',text:JSON.stringify(modelResponse)}]}],usage:{input_tokens:100,output_tokens:20}})};
 }};
+// This suite isolates evidence validation; iago-budget.test.cjs exercises the
+// real authenticated path, input count, ledger and provider transport together.
+ctx.iagoBillableResponse_=body=>ctx.UrlFetchApp.fetch('https://api.openai.com/v1/responses',{payload:JSON.stringify(body)});
 const visualRecord={...record('a','08'),fotos:{sup:url,inf:'',elv:''}};
 check('vision uses structured observations, server-side credentials and nonstored requests',()=>{ const result=ctx.agentAnalyze_(visualRecord,null,{model:'fixture-model'}); assert.equal(payload.store,false); assert.equal(payload.text.format.strict,true); assert.ok(payload.instructions.includes('Não identifique pessoas')); assert.equal(result.observations[0].state,'visible'); assert.ok(!JSON.stringify(payload).includes('test-key')); assert.equal(result.images[0].data,undefined); });
 check('model output with a tool outside the supplied checklist is rejected',()=>{ modelResponse.observations[0].tool='Ferramenta inventada'; assert.throws(()=>ctx.agentAnalyze_(visualRecord,null,{model:'fixture'}),e=>e.code==='AI_INVALID_RESULT'); modelResponse.observations[0].tool=tool; });

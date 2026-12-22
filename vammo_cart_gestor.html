@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="vammo-release" content="2026.12.22.8">
+  <meta name="vammo-release" content="2026.12.22.10">
   <title>VAMMO · Gestor de Carrinhos</title>
   <link href="assets/fonts/fonts.css?v=95ef98bf3df8" rel="stylesheet">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
@@ -22,8 +22,8 @@
 
 
 <link rel="stylesheet" href="assets/css/gestor.css?v=acefccfd5729">
-<link rel="stylesheet" href="assets/css/interface.css?v=05aca9ac429e">
-<link rel="stylesheet" href="assets/css/operations.css?v=cd54b37935cd">
+<link rel="stylesheet" href="assets/css/interface.css?v=3dfd6786009e">
+<link rel="stylesheet" href="assets/css/operations.css?v=8b3a61de6e67">
 <link rel="stylesheet" href="assets/css/carts.css?v=7bf2fd87a368">
 <link rel="stylesheet" href="assets/css/nc-workflow.css?v=7c03368b6687">
 <link rel="stylesheet" href="assets/css/phones-lifecycle.css?v=634a7331761c">
@@ -85,7 +85,7 @@
         <span class="nav-icon">🧰</span> Carrinhos
       </div>
       <button type="button" class="nav-item" data-panel="nc" onclick="showPanel('nc')"><span class="nav-icon">!</span> Pendências <span id="nav-nc-count" class="nav-count"></span></button>
-      <button type="button" class="nav-item" data-panel="agente" onclick="showPanel('agente')"><span class="nav-icon">✧</span> Central de alertas <span id="nav-agent-count" class="nav-count"></span></button>
+      <button type="button" class="nav-item" data-panel="agente" onclick="showPanel('agente')"><span class="nav-icon"><img src="assets/img/iago-avatar.png" width="26" height="26" alt=""></span> IAgo · Alertas <span id="nav-agent-count" class="nav-count"></span></button>
       <div role="button" tabindex="0" class="nav-item" onclick="abrirHistoricoNCs()" title="Reposições resolvidas — com detecção de reincidência">
         <span class="nav-icon">📋</span> Histórico Reposições
       </div>
@@ -112,7 +112,7 @@
       </div>
     </nav>
     <div class="sidebar-footer">
-      <div class="version">Vammo Carrinhos · 22.12.26.8</div>
+      <div class="version">Vammo Carrinhos · 22.12.26.10</div>
       <div id="total-records-footer" style="margin-top:4px;">–</div>
     </div>
   </div>
@@ -352,14 +352,16 @@
       </div>
 
       <!-- Gestão de celulares: equipe e responsabilidade confirmadas no servidor. -->
-      <section class="panel" id="panel-agente" aria-label="Central de alertas">
-        <header class="agent-header"><div><p class="agent-eyebrow">Assistente da operação</p><h1>Um olhar a mais para a oficina.</h1><p>Ferramentas, evidências e celulares que precisam da atenção do líder.</p></div><button type="button" class="btn-primary" id="agent-refresh" onclick="VammoAgent.refresh()">Atualizar central</button></header>
+      <section class="panel" id="panel-agente" aria-label="IAgo — Central de alertas">
+        <header class="agent-header"><div class="iago-brand"><img src="assets/img/iago-avatar.png" width="104" height="104" alt="IAgo, assistente da operação Vammo" decoding="async"><div><p class="agent-eyebrow">Assistente da operação Vammo</p><h1>IAgo</h1><p>Investigue NCs, confira as evidências e acompanhe os celulares da sua base.</p></div></div><button type="button" class="btn-primary" id="agent-refresh" onclick="VammoAgent.refresh()">Atualizar central</button></header>
         <div id="agent-message" class="phones-message" role="status" hidden></div>
         <section id="agent-auth" class="phones-auth" hidden><h2>Confirme sua conta Vammo</h2><p>Os alertas e as evidências são restritos à sua equipe.</p><div id="agent-google-button"></div></section>
         <div id="agent-content" hidden>
           <section id="agent-cart-report" class="agent-report agent-cart-report" hidden aria-live="polite" tabindex="-1"></section>
           <section id="agent-report" class="agent-report" hidden aria-live="polite"></section>
           <section class="agent-health" id="agent-health" aria-label="Estado do agente"></section>
+          <section class="iago-budget" id="agent-budget" aria-label="Orçamento mensal do IAgo" aria-live="polite"></section>
+          <section class="iago-bases" aria-labelledby="iago-bases-title"><h2 id="iago-bases-title">IAgo por base</h2><p>A gestão central libera a análise de NCs quando os carrinhos da base estiverem prontos. Alertas operacionais, fotos e rastreio independem dessa liberação.</p><div id="agent-base-controls" class="iago-base-grid"></div></section>
           <div class="agent-stats" id="agent-stats"></div>
           <div class="agent-toolbar"><label>Equipe<select id="agent-base" onchange="VammoAgent.changeBase()"></select></label><label>Categoria<select id="agent-category" onchange="VammoAgent.render()"><option value="">Ferramentas e celulares</option><option value="tools">Ferramentas</option><option value="phones">Celulares</option></select></label><label>Situação<select id="agent-status" onchange="VammoAgent.render()"><option value="active">Pedem atenção</option><option value="in_review">Em conferência</option><option value="checked">Conferidos</option><option value="cleared">Sinal não persiste</option><option value="all">Todos</option></select></label><label>Buscar<input type="search" id="agent-search" placeholder="Carrinho, ferramenta ou celular" oninput="VammoAgent.render()"></label></div>
           <div class="agent-list-heading"><h2>O que precisa ser conferido</h2><button type="button" onclick="VammoAgent.scan()">Conferir celulares agora</button></div>
@@ -907,15 +909,15 @@
   <a class="lightbox-open-tab" id="lightbox-open" href="#" target="_blank" rel="noopener">↗ Abrir em nova aba</a>
 </div>
 
-<script src="assets/js/domain.js?v=8147106ba940" defer></script>
-<script src="assets/js/interface.js?v=a183da6b76a1" defer></script>
+<script src="assets/js/domain.js?v=744340189827" defer></script>
+<script src="assets/js/interface.js?v=ae7580dcfb31" defer></script>
 <script src="assets/js/phones.js?v=698a2ccf8979" defer></script>
 <script src="assets/js/phones-lifecycle.js?v=06eb1cbf78c7" defer></script>
-<script src="assets/js/agent.js?v=6953b9c69c9d" defer></script>
-<script src="assets/js/carts-ui.js?v=0ecfd59e8705" defer></script>
+<script src="assets/js/agent.js?v=736982bc2e83" defer></script>
+<script src="assets/js/carts-ui.js?v=ab895d780397" defer></script>
 <script src="assets/js/cart-3d.js?v=cd32ab857689" defer></script>
-<script src="assets/js/gestor.js?v=8436310d3972" defer></script>
-<script src="assets/js/nc-workflow.js?v=2037cb9df2b5" defer></script>
+<script src="assets/js/gestor.js?v=5cb1d1b889be" defer></script>
+<script src="assets/js/nc-workflow.js?v=8636183f8a54" defer></script>
 <script src="assets/js/nc-leader.js?v=3e0be380bc84" defer></script>
 </body>
 </html>

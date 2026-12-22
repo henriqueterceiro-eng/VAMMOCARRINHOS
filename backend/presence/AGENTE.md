@@ -1,6 +1,20 @@
-# Agente da operação
+# IAgo — assistente da operação
 
 A central do app reúne alertas de celulares e investigações de ferramentas. Os endpoints `agent.*` usam a mesma verificação Google e o mesmo escopo de equipes da gestão de celulares. Não há envio de e-mail ou WhatsApp. O agente não altera vínculos Headwind, estoque, checklist ou NCs.
+
+## Liberação por base e consumo do piloto
+
+As análises de NCs começam **desativadas em todas as bases**, inclusive quando propriedades antigas de monitoramento ainda existem. Em **IAgo · Alertas → IAgo por base**, somente a gestão central pode ativar ou desativar NCs por base. Ativar uma base não inicia inferências e não libera as demais; cada análise continua exigindo o botão no carrinho. Alertas de celulares, consulta de localização, fotos e evidências salvas independem dessa liberação.
+
+`agent.base.settings` valida a identidade e a base no servidor, grava auditoria e persiste a liberação em `IAGO_BASE_CONTROLS_V1`. O servidor verifica a liberação antes de aceitar uma nova análise e novamente antes de reservar o custo. Desativar impede novos pedidos; um pedido já enviado pode concluir. Consultar recibos existentes continua permitido. O usuário solicitou manter NCs desligadas até os líderes completarem os carrinhos; não habilitar bases como parte de teste ou publicação.
+
+O teto do piloto é **US$ 43 por mês para toda a operação**, no calendário de São Paulo. O painel exibe consumo calculado e reservas totais e por base. A contabilidade de novas chamadas fica em `Agente_Consumo`; alternar uma base ou ajustar o limite diário não apaga gastos nem reservas. O teto é do IAgo nesta versão, não um controle de outras aplicações da conta OpenAI nem uma leitura da fatura do provedor.
+
+Antes da inferência, o servidor conta os tokens de entrada com as mesmas imagens, instruções e esquema em `POST /v1/responses/input_tokens`. Sob lock, reserva o valor da entrada mais a saída máxima autorizada, com margem de 10%, usando os preços Standard conferidos em 22/12/2026. Modelos sem tabela de preços, contagens inválidas e livros de consumo inconsistentes bloqueiam a inferência. O pedido usa `service_tier:default`, sem ferramentas pagas adicionais ou escrita explícita de cache.
+
+Quando o provedor retorna uso válido, a reserva é conciliada com o custo calculado; toda a saída faturável, inclusive raciocínio, entra na conta. Falha de rede ou resposta sem uso confirmado mantém a reserva, sem liberação automática. Respostas incompletas ou inválidas podem ter consumo e continuam sem gerar evidência visual. Os valores usam a tabela Standard, sem desconto de cache, e não representam câmbio, tributos ou infraestrutura. A contabilidade começa nas chamadas desta versão; o histórico de análises antigo é preservado.
+
+Nome e avatar: `IAgo`, com imagem do projeto em `assets/img/iago-avatar.png`. A geração do avatar pela ferramenta integrada desta conversa é separada do consumo da API do aplicativo.
 
 ## Ferramentas e fotos
 
@@ -36,7 +50,7 @@ Limites iniciais: bateria baixa até 20%, crítica até 5%, carga considerada re
 
 1. Configurar `OPENAI_API_KEY` nas propriedades do conector Apps Script. A chave nunca entra no HTML, no repositório ou nas respostas da API.
 2. O modelo inicial é `gpt-6.3-astra`, ajustável em `AGENT_OPENAI_MODEL`. A chave precisa de acesso ao modelo, leitura de modelos e escrita em Responses.
-3. Abrir **Pendências → Investigar NC** e conferir o plano. Somente clicar em **Acionar IA para as NCs** inicia a análise paga; não há interruptor de monitoramento automático.
+3. Quando os carrinhos estiverem prontos e a gestão autorizar, liberar a base em **IAgo por base**. Abrir **Pendências → Investigar NC** e conferir o plano. Somente clicar em **Acionar IA para as NCs** inicia a análise paga; a liberação da base não dispara monitoramento automático.
 4. Conferir o resultado com o líder e solicitar outro lote somente se as evidências continuarem insuficientes. A conclusão mostra registros efetivamente analisados e não representa uma revisão integral do histórico.
 
 Antes de inferir, o servidor consulta `GET /v1/models/{modelo}`. Essa consulta não envia fotos nem gera análise paga: valida chave/acesso ao modelo, sem comprovar saldo ou cota de inferência. O limite manual fica em `AGENT_MANUAL_DAILY_LIMIT` (dez por padrão, entre 1 e 100); `AGENT_LOOKBACK_DAYS` e `AGENT_ALERT_SETTINGS` continuam disponíveis. Não é necessário ativar as antigas propriedades `AGENT_ENABLED` ou `AGENT_VISION_ENABLED`.

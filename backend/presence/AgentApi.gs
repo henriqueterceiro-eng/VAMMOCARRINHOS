@@ -50,15 +50,16 @@ function agentQueue_(records, manual) {
     return count;
   });
 }
-function agentPublicConfig_() {
+function agentPublicConfig_(actor) {
   var cfg = agentConfig_(), run = null;
   try { run = JSON.parse(P_().getProperty('AGENT_LAST_RUN') || 'null'); } catch (_) {}
-  return {mode:'manual',enabled:false,visionReady:cfg.keyReady,keyReady:cfg.keyReady,visionEnabled:false,perClickLimit:2,dailyRemaining:agentManualBudget_(cfg).remaining,limits:cfg.limits,dailyLimit:cfg.dailyLimit,lookbackDays:cfg.lookbackDays,lastRun:run};
+  return {name:'IAgo',mode:'manual',enabled:false,visionReady:cfg.keyReady,keyReady:cfg.keyReady,visionEnabled:false,perClickLimit:2,dailyRemaining:agentManualBudget_(cfg).remaining,budget:iagoPublicBudget_(actor),baseControls:iagoPublicControls_(actor),limits:cfg.limits,dailyLimit:cfg.dailyLimit,lookbackDays:cfg.lookbackDays,lastRun:run};
 }
 function agentDispatch_(request) {
   try {
     var actor = phonesActor_(request.credential), action = request._action, selectedBase = String(request.base || '');
     if (selectedBase && !PhonesDomain.canSee(actor, selectedBase)) PhonesDomain.fail('FORBIDDEN', 'Você não tem acesso a esta equipe.');
+    if(action==='agent.base.settings')return iagoSaveBase_(actor,request);
     if (action === 'agent.settings') {
       if (!actor.central) PhonesDomain.fail('FORBIDDEN', 'Somente a gestão central altera os limites do agente.');
       var limits = AgentDomain.settings(request.limits);
@@ -72,7 +73,7 @@ function agentDispatch_(request) {
         ScriptApp.getProjectTriggers().filter(function(trigger){return trigger.getHandlerFunction()==='agentRunScheduled';}).forEach(function(trigger){ScriptApp.deleteTrigger(trigger);});
         agentStore_().put('Agente_Auditoria', Utilities.getUuid(), { actorEmail: actor.email, at: new Date().toISOString(), type: 'settings', limits: limits, enabled: agentConfig_().enabled, visionEnabled: agentConfig_().visionEnabled });
       });
-      return { ok: true, config: agentPublicConfig_() };
+      return { ok: true, config: agentPublicConfig_(actor) };
     }
     if(action==='agent.queue'||action==='agent.cart.queue')PhonesDomain.fail('MANUAL_ONLY','Abra as NCs deste carrinho no app atualizado e use Acionar IA. A fila automática foi desativada.');
     if (action === 'agent.review') return agentWithLock_(function () {
@@ -99,14 +100,14 @@ function agentDispatch_(request) {
       if (!cartRecords.length && !source.cartBases?.[target] && !ncs.length && !ncWarning) PhonesDomain.fail('NOT_FOUND', 'Não há cadastro, pendências ou histórico deste carrinho nas fontes consultadas.');
       var cartAlerts = agentToolAlerts_({ records: cartRecords }, cartFacts);
       var dossier = AgentDomain.investigateCart(cartRecords, cartFacts, target, ncs, cartAlerts);
-      return { ok: true, dossier: dossier, analysisPlan:agentManualPlan_(cartRecords,cartFacts,ncWarning?[]:ncs,cfg),base: targetBase, ncWarning: ncWarning, lookbackDays: cfg.lookbackDays, config: agentPublicConfig_() };
+      return { ok: true, dossier: dossier, analysisPlan:agentManualPlan_(cartRecords,cartFacts,ncWarning?[]:ncs,cfg,targetBase),base: targetBase, ncWarning: ncWarning, lookbackDays: cfg.lookbackDays, config: agentPublicConfig_(actor) };
     }
     if (action === 'agent.investigate' || action === 'agent.queue') {
       var cart = AgentDomain.cart(request.cart), scoped = records.filter(function (record) { return record.carrinho === cart; });
       if (!scoped.length) PhonesDomain.fail('NOT_FOUND', 'Não há registros deste carrinho no período e na equipe autorizados.');
       var tool = String(request.tool || '');
       if (!scoped.some(function (record) { return Object.prototype.hasOwnProperty.call(record.ferramentas, tool); })) PhonesDomain.fail('INVALID_TOOL', 'Selecione uma ferramenta presente no histórico deste carrinho.');
-      if (action === 'agent.queue') return { ok: true, queued: agentQueue_(scoped, true), config: agentPublicConfig_() };
+      if (action === 'agent.queue') return { ok: true, queued: agentQueue_(scoped, true), config: agentPublicConfig_(actor) };
       var facts = agentFacts_(scoped, store, cfg), report = AgentDomain.investigate(scoped, facts, cart, tool);
       return { ok: true, report: report, coverage: { records: scoped.length, analyzed: Object.keys(facts).length, lookbackDays: source.lookbackDays }, sourceWarnings: source.malformed + source.timestampConflicts };
     }
@@ -115,7 +116,7 @@ function agentDispatch_(request) {
       records.forEach(function (record) { if (!catalog[record.carrinho]) catalog[record.carrinho] = { cart: record.carrinho, base: record.base, tools: [] }; Object.keys(record.ferramentas).forEach(function (tool) { if (catalog[record.carrinho].tools.indexOf(tool) < 0) catalog[record.carrinho].tools.push(tool); }); });
       Object.keys(alerts).forEach(function (id) { var alert = alerts[id]; if (PhonesDomain.canSee(actor, alert.base) && (!selectedBase || alert.base === selectedBase)) visibleAlerts.push(alert); });
       var jobs = Object.keys(analyses).map(function (key) { return analyses[key]; }).filter(function (job) { return PhonesDomain.canSee(actor, job.base) && (!selectedBase || job.base === selectedBase); });
-      return { ok: true, actor: actor, bases: actor.bases, alerts: visibleAlerts, catalog: Object.keys(catalog).sort().map(function (key) { return catalog[key]; }), config: agentPublicConfig_(), sourceWarnings: source.malformed + source.timestampConflicts,
+      return { ok: true, actor: actor, bases: actor.bases, alerts: visibleAlerts, catalog: Object.keys(catalog).sort().map(function (key) { return catalog[key]; }), config: agentPublicConfig_(actor), sourceWarnings: source.malformed + source.timestampConflicts,
         coverage: { records: records.length, analyzed: Object.keys(agentFacts_(records, store, cfg)).length, queued: jobs.filter(function (job) { return job.state === 'queued' || job.state === 'processing' || job.state === 'retry'; }).length, failed: jobs.filter(function (job) { return job.state === 'failed'; }).length }, sourceError: sourceError, serverTime: new Date().toISOString() };
     }
     PhonesDomain.fail('INVALID_ACTION', 'Operação do agente desconhecida.');

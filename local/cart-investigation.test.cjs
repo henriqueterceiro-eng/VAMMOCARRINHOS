@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const ctx = vm.createContext({console});
 ctx.phonesHash_=value=>require('node:crypto').createHash('sha256').update(value).digest('hex');
-for (const name of ['PhonesDomain','AgentDomain','AgentStorage','AgentManual','AgentApi']) vm.runInContext(fs.readFileSync('backend/presence/'+name+'.gs','utf8'),ctx);
+for (const name of ['PhonesDomain','AgentDomain','AgentStorage','AgentControls','AgentManual','AgentApi']) vm.runInContext(fs.readFileSync('backend/presence/'+name+'.gs','utf8'),ctx);
 ctx.Utilities={formatDate:()=>new Date().toISOString().slice(0,10)};
 let count=0;const test=(name,fn)=>{fn();console.log('PASS',name);count++};
 const tool='Alicate de corte',date=new Date(Date.now()-3600000).toISOString();

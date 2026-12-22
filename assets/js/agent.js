@@ -28,9 +28,9 @@
         const choices = data.actor.central ? [''].concat(data.bases) : data.bases;
         select.innerHTML = choices.map(base => '<option value="' + esc(base) + '">' + esc(base || 'Todas as equipes') + '</option>').join('');
         select.value = isSupervisor() ? _SUPERVISOR_BASE : choices.includes(previous) ? previous : choices[0]; select.disabled = isSupervisor() || choices.length === 1;
-        render(); renderCatalog(); renderSettings();
+        render(); renderCatalog(); renderSettings(); renderBudget(data.config); renderBaseControls();
         const config = data.config;
-        $('agent-health').innerHTML = '<span class="agent-health-dot"></span><div><strong>Agente por solicitação</strong><p>A IA é acionada pelo botão nas NCs do carrinho. Não há monitoramento automático.</p></div>';
+        $('agent-health').innerHTML = '<span class="agent-health-dot"></span><div><strong>IAgo · Assistente da operação</strong><p>As análises de NCs dependem da liberação da gestão central por base. Abrir fotos e histórico não consome o orçamento de IA.</p></div>';
         $('agent-coverage').textContent = data.coverage.analyzed + ' de ' + data.coverage.records + ' registros analisados no período de ' + config.lookbackDays + ' dias · ' + data.coverage.failed + ' com falha.';
         $('agent-vision-status').textContent = config.visionReady ? 'IA disponível por solicitação · até ' + (config.perClickLimit || 2) + ' registros por acionamento · limite diário da operação: ' + config.dailyLimit + '.' : 'Análise visual aguardando configuração. Consultar fotos e histórico não aciona a IA.';
         if (data.sourceError || data.sourceWarnings) message(data.sourceError || 'Há registros com dados incompletos ou horários inconsistentes. Eles não serão tratados como evidência visual confirmada.', 'warning');
@@ -108,12 +108,38 @@
     $('agent-limit-fields').innerHTML = Object.keys(fields).map(key => '<label>' + fields[key] + '<input type="number" min="1" step="1" required data-limit="' + key + '" value="' + cfg.limits[key] + '"></label>').join('');
     $('agent-daily-limit').value = cfg.dailyLimit;
   }
+  function renderBudget(config) {
+    const target=$('agent-budget'); if(!target)return;
+    const budget=config?.budget,fields={limitMicros:'Limite mensal da operação',spentMicros:'Consumo calculado',reservedMicros:'Reservado',remainingMicros:'Disponível'};
+    if(!budget||budget.currency!=='USD'||!Object.keys(fields).every(key=>Number.isSafeInteger(budget[key])&&budget[key]>=0)){target.textContent='Aguardando confirmação do orçamento mensal do IAgo.';return;}
+    const money=value=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'USD'}).format(value/1000000);
+    target.innerHTML=Object.entries(fields).map(([key,label])=>'<div><small>'+label+'</small><strong>'+esc(money(budget[key]))+'</strong></div>').join('')+'<p>Mês '+esc(budget.month)+' · orçamento compartilhado por todas as bases. Reservas incluem o custo máximo previsto das análises em andamento ou sem confirmação.</p>';
+  }
+  function renderBaseControls() {
+    const target=$('agent-base-controls'),data=state.data;if(!target||!data)return;
+    const money=value=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'USD'}).format((value||0)/1000000);
+    target.innerHTML=data.bases.map(base=>{
+      const control=data.config.baseControls?.[base],enabled=control?.ncEnabled===true,usage=data.config.budget?.bases?.[base];
+      return '<article class="iago-base-card"><h3>'+esc(base)+'</h3><span class="iago-base-status '+(enabled?'enabled':'')+'">NCs '+(enabled?'ativadas':'desativadas')+'</span><p>Consumo calculado: <strong>'+esc(money(usage?.spentMicros))+'</strong><br>Reservado: <strong>'+esc(money(usage?.reservedMicros))+'</strong></p>'+(data.actor.central?'<button type="button" data-agent="base-toggle" data-base="'+esc(base)+'" data-enabled="'+!enabled+'" '+(state.busy?'disabled':'')+'>'+(enabled?'Desativar':'Ativar')+' NCs em '+esc(base)+'</button>':'<p>Liberação pela gestão central.</p>')+'</article>';
+    }).join('');
+  }
+  async function toggleBase(base,enabled) {
+    if(state.busy||!state.data?.actor.central)return;
+    const generation=state.generation,cart=state.dossier?.dossier.cart;state.busy=true;renderBaseControls();
+    let changed=false;
+    try{await api('base.settings',{base,ncEnabled:enabled});if(generation!==state.generation)return;await refresh();changed=true;message('Análises de NCs '+(enabled?'ativadas':'desativadas')+' em '+base+'. '+(enabled?'Cada análise exige acionar o botão no carrinho.':'Pedidos já enviados podem concluir; novas análises estão bloqueadas.'),'success');}
+    catch(error){if(generation===state.generation)message(error.message,'error');}
+    finally{if(generation===state.generation){state.busy=false;renderBaseControls();}}
+    if(changed&&cart&&generation===state.generation)await investigateCart(cart);
+  }
   async function saveSettings(event) {
     event.preventDefault(); if (state.busy) return; state.busy = true;
     try { const limits = {}; document.querySelectorAll('[data-limit]').forEach(input => { limits[input.dataset.limit] = Number(input.value); }); await api('settings', { limits, dailyLimit: Number($('agent-daily-limit').value) }); await refresh(); message('Limites atualizados. A IA continua sendo acionada somente por botão.', 'success'); } catch (error) { message(error.message, 'error'); } finally { state.busy = false; }
   }
   function renderCartReport() {
     const { dossier, base, ncWarning, lookbackDays } = state.dossier;
+    const budgetReady=state.dossier.config.baseControls?.[base]?.ncEnabled===true&&Number.isSafeInteger(state.dossier.config.budget?.remainingMicros)&&state.dossier.config.budget.remainingMicros>0;
+    renderBudget(state.dossier.config);
     $('agent-cart-report').hidden = false;
     const photos=Array.isArray(dossier.photoHistory)?dossier.photoHistory:[],coverage=dossier.coverage;
     const gallery=entries=>entries.map(entry=>'<div class="agent-gallery-card">'+evidence(entry,'Fotos do registro')+'</div>').join('');
@@ -124,7 +150,7 @@
       const hasPhotos=Object.values(issue.evidence?.photos||{}).some(value=>typeof value==='string'&&value.trim());
       return hasPhotos?issueCard(issue,index):'<article class="agent-cart-issue"><h3>'+esc(issue.title)+'</h3><strong>'+esc(date(issue.evidence?.ts))+'</strong><p>'+esc(issue.detail)+'</p><p>Sem arquivos de foto vinculados a este registro.</p></article>';
     }).join('')+'</div></details>':'';
-    $('agent-cart-report').innerHTML = '<div class="agent-report-heading"><div><h2>Investigação do '+esc(dossier.cart)+'</h2><p>'+esc(base)+' · '+dossier.issues.length+' ponto(s) para conferir</p></div><button type="button" data-agent="cart-analyze" '+(state.busy||!state.dossier.analysisPlan?.records?.length||!state.dossier.config.keyReady?'disabled':'')+'>Acionar IA para as NCs</button></div>'+(ncWarning?'<p class="agent-cart-warning" role="status">'+esc(ncWarning)+'</p>':'')+'<p>Histórico deste carrinho nos últimos '+lookbackDays+' dias. Análises da IA concluídas: '+coverage.analyzed+' de '+coverage.records+' registros.</p>'+manualPlanText()+photoGallery+'<h3>Pendências para conferir</h3><div class="agent-cart-issues">'+dossier.issues.map((issue,index)=>issue.code==='photo_missing'?'':issueCard(issue,index)).join('')+'</div>'+missingHistory+(!dossier.issues.length?'<p>'+(ncWarning?'A consulta incompleta não permite concluir se há pendências.':'Nenhuma pendência encontrada nas fontes consultadas. A ausência de alerta não confirma que todas as ferramentas estejam presentes.')+'</p>':'')+(!coverage.records?'<p>Sem histórico no período. As pendências cadastradas continuam visíveis; não há evidências para estimar uma data.</p>':'');
+    $('agent-cart-report').innerHTML = '<div class="agent-report-heading"><div><h2>Investigação do '+esc(dossier.cart)+'</h2><p>'+esc(base)+' · '+dossier.issues.length+' ponto(s) para conferir</p></div><button type="button" data-agent="cart-analyze" '+(state.busy||!state.dossier.analysisPlan?.records?.length||!state.dossier.config.keyReady||!budgetReady?'disabled':'')+'>Acionar IA para as NCs</button></div>'+(ncWarning?'<p class="agent-cart-warning" role="status">'+esc(ncWarning)+'</p>':'')+'<p>Histórico deste carrinho nos últimos '+lookbackDays+' dias. Análises da IA concluídas: '+coverage.analyzed+' de '+coverage.records+' registros.</p>'+manualPlanText()+photoGallery+'<h3>Pendências para conferir</h3><div class="agent-cart-issues">'+dossier.issues.map((issue,index)=>issue.code==='photo_missing'?'':issueCard(issue,index)).join('')+'</div>'+missingHistory+(!dossier.issues.length?'<p>'+(ncWarning?'A consulta incompleta não permite concluir se há pendências.':'Nenhuma pendência encontrada nas fontes consultadas. A ausência de alerta não confirma que todas as ferramentas estejam presentes.')+'</p>':'')+(!coverage.records?'<p>Sem histórico no período. As pendências cadastradas continuam visíveis; não há evidências para estimar uma data.</p>':'');
   }
   function cartEvidence(index, scroll = true) {
     const data = state.dossier, issue = data?.dossier.issues[Number(index)], report = data?.dossier.reports.find(r => r.tool === issue?.tool);
@@ -146,6 +172,7 @@
       if (generation !== state.generation || investigation !== state.investigation) return;
       if (!data.dossier || !Array.isArray(data.dossier.issues)) throw new Error('A investigação por carrinho ainda precisa ser atualizada no servidor.');
       state.dossier = data;
+      if(state.data){state.data.config=data.config;renderBaseControls();}
       $('agent-base').value = data.base; render(); renderCatalog(); $('agent-cart').value = data.dossier.cart; renderTools();
       renderCartReport(); const primary = data.dossier.issues.findIndex(issue => !!issue.tool); if (primary >= 0) cartEvidence(primary, false);
       message(''); $('agent-cart-report').focus({ preventScroll: true }); $('agent-cart-report').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -154,7 +181,7 @@
   function manualPlanText() {
     const plan=state.dossier.analysisPlan,config=state.dossier.config;
     if(!plan)return '<p>Atualize o app para consultar o plano de investigação manual.</p>';
-    const text=!plan.openNCCount?'Não há NC aberta para acionar a IA neste carrinho.':!config.keyReady?'Cadastre a chave da OpenAI no servidor para acionar a IA.':!plan.dailyRemaining?'O limite diário foi atingido. Consultar as fotos continua disponível.':!plan.records.length?'Os registros elegíveis já foram analisados ou estão sem fotos disponíveis.':'Ao clicar, você autoriza até '+plan.records.length+' análise(s) de registros deste carrinho, com cobrança na API da OpenAI. Restam '+plan.dailyRemaining+' análises no limite diário da operação.';
+    const text=config.baseControls?.[state.dossier.base]?.ncEnabled!==true?'A gest\u00e3o central ainda n\u00e3o liberou as an\u00e1lises de NCs nesta base. Fotos e hist\u00f3rico continuam dispon\u00edveis.':!plan.openNCCount?'Não há NC aberta para acionar a IA neste carrinho.':!config.keyReady?'Cadastre a chave da OpenAI no servidor para acionar a IA.':!plan.dailyRemaining?'O limite diário foi atingido. Consultar as fotos continua disponível.':!plan.records.length?'Os registros elegíveis já foram analisados ou estão sem fotos disponíveis.':'Ao clicar, você autoriza até '+plan.records.length+' análise(s) de registros deste carrinho, com cobrança na API da OpenAI. O IAgo confere o saldo do orçamento mensal antes de enviar cada análise. Restam '+plan.dailyRemaining+' análises no limite diário da operação.';
     const pending=[...state.pending.values()].some(item=>item.cart===state.dossier.dossier.cart);
     const unconfirmed=[...state.pending.values()].some(item=>item.cart===state.dossier.dossier.cart&&item.unconfirmed);
     return '<p class="agent-cart-warning">'+esc(text)+' Nenhuma análise começa ao abrir esta tela.</p>'+(pending?'<button type="button" data-agent="cart-status">Consultar análise pendente</button>':'')+(unconfirmed?'<p>A análise anterior ficou sem confirmação. Uma nova tentativa pode gerar outro consumo na OpenAI.</p><button type="button" data-agent="cart-retry">Autorizar nova tentativa</button>':'');
@@ -163,6 +190,8 @@
   async function analyzeCart() {
     const data=state.dossier,cart=data?.dossier.cart,plan=data?.analysisPlan;
     if(!cart||state.busy||!plan?.records?.length)return;
+    if(data.config.baseControls?.[data.base]?.ncEnabled!==true){message('As análises de NCs estão desativadas nesta base. A gestão central libera quando os carrinhos estiverem prontos.','warning');return;}
+    if(!Number.isSafeInteger(data.config?.budget?.remainingMicros)||data.config.budget.remainingMicros<=0){message('O orçamento do IAgo está indisponível ou esgotado. Atualize a investigação; fotos e histórico continuam disponíveis.','warning');return;}
     const generation=state.generation,investigation=state.investigation;
     state.busy=true;renderCartReport();let completed=0;
     try {
@@ -208,6 +237,7 @@
   document.addEventListener('click', event => {
     const button = event.target.closest('[data-agent]'); if (!button || button.disabled) return;
     const action = button.dataset.agent, id = button.dataset.id;
+    if(action==='base-toggle')toggleBase(button.dataset.base,button.dataset.enabled==='true');
     if (action === 'review') review(id);
     if (action === 'investigate') { const alert = state.data.alerts.find(item => item.id === id); if (alert) investigate(alert.entityId, alert.tool); }
     if (action === 'phones') { showPanel('frota'); VammoPhones.refresh().then(() => { $('phones-search').value = id; VammoPhones.render(); }); }

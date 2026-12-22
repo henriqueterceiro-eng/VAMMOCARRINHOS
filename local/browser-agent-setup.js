@@ -10,7 +10,7 @@ async (page) => {
     {id:'phone:102:inactive',category:'phones',base:'Mooca',entityId:'102',code:'inactive',severity:'critical',title:'Celular 102 há muito tempo sem comunicação',detail:'Sem comunicação há pelo menos 30 dias. Isso não comprova perda ou desligamento.',action:'Conferir a posse física, carga, rede e agente Headwind.',firstSeen:timestamp,lastSeen:timestamp,active:true,reviewStatus:'open',version:1},
     {id:'private:osasco',category:'phones',base:'Osasco',entityId:'201',code:'owner_conflict',severity:'warning',title:'Conferir cadastro em Osasco',detail:'Cadastro precisa de conferência.',action:'Conferir responsável.',firstSeen:timestamp,lastSeen:timestamp,active:true,reviewStatus:'open',version:1}
   ];
-  const config={mode:'manual',enabled:false,visionEnabled:false,keyReady:true,visionReady:true,perClickLimit:2,limits:settings,dailyLimit:10,lookbackDays:90,lastRun:null};
+  const config={mode:'manual',enabled:false,visionEnabled:false,keyReady:true,visionReady:true,perClickLimit:2,baseControls:{Mooca:{ncEnabled:true},Osasco:{ncEnabled:true}},budget:{currency:'USD',month:'2026-12',limitMicros:43000000,spentMicros:216000,reservedMicros:633600,remainingMicros:42150400,unconfirmed:0,bases:{Mooca:{spentMicros:216000,reservedMicros:633600},Osasco:{spentMicros:0,reservedMicros:0}}},limits:settings,dailyLimit:10,lookbackDays:90,lastRun:null};
   const catalog=[{cart:'MC 01',base:'Mooca',tools:['Alicate de corte','Combinada 10mm']},{cart:'MC 02',base:'Mooca',tools:['Alicate de corte']},{cart:'OC 01',base:'Osasco',tools:['Alicate de corte']}];
   const photos=prefix=>Object.fromEntries(['sup','inf','elv'].map(slot=>[slot,'https://drive.google.com/uc?id=qa'+prefix+slot+'abcdefghijklmnopqrstuv']));
   const timeline=[
@@ -18,7 +18,7 @@ async (page) => {
     {recordId:'b',ts:'2026-12-11T15:20:00Z',tipo:'checkout',mechanic:'colaborador.teste@vammo.com',visual:'uncertain',declared:'ok',photos:photos('blurred'),analyzed:true,note:'Área parcialmente coberta. Não é possível concluir.'},
     {recordId:'c',ts:'2026-12-12T11:30:00Z',tipo:'checkin',mechanic:'outro.teste@vammo.com',visual:'not_visible',declared:'missing',photos:photos('after'),analyzed:true,note:'Área esperada visível e vazia na imagem sintética.'}
   ];
-  page.__qaAgentSetMode=value=>{if(value==='reset_manual'){analyzed.clear();manualRequests.length=0;receipts.clear();mode='manual'}else mode=value}; page.__qaAgentGetCalls=()=>calls;
+  page.__qaAgentSetMode=value=>{if(value==='reset_manual'){analyzed.clear();manualRequests.length=0;receipts.clear();config.baseControls.Mooca.ncEnabled=true;mode='manual'}else if(value==='nc_disabled'){Object.values(config.baseControls).forEach(control=>control.ncEnabled=false);mode='normal'}else mode=value}; page.__qaAgentGetCalls=()=>calls;
   page.__qaManualRequests=()=>manualRequests;
   await page.exposeFunction('__qaManualRequests',()=>page.__qaManualRequests()).catch(e=>{if(!e.message.includes('already registered'))throw e});
   await page.exposeFunction('__qaAgentMode',value=>page.__qaAgentSetMode(value)).catch(e=>{if(!e.message.includes('already registered'))throw e});
@@ -36,6 +36,7 @@ async (page) => {
     const send=data=>route.fulfill({contentType:'application/json',body:JSON.stringify(data)});
     const base=input.base||'';
     const currentConfig=mode==='gallery_off'||mode==='gallery_empty'?{...config,enabled:false,visionEnabled:false,keyReady:false,visionReady:false}:config;
+    if(input._action==='agent.base.settings'){config.baseControls[input.base]={ncEnabled:input.ncEnabled};return send({ok:true,base:input.base,ncEnabled:input.ncEnabled});}
     if(input._action==='agent.list')return send({ok:true,actor:{central:!base,email:'henrique.terceiro@vammo.com',bases:base?[base]:['Mooca','Osasco']},bases:base?[base]:['Mooca','Osasco'],alerts:alerts.filter(a=>!base||a.base===base),catalog:catalog.filter(c=>!base||c.base===base),config:{...currentConfig,visionReady:mode!=='not_configured'&&currentConfig.visionReady},coverage:{records:12,analyzed:8,queued:3,failed:1},serverTime:timestamp,sourceWarnings:0});
     if(input._action==='agent.scan')return send({ok:true,phoneAlerts:3,scannedAt:timestamp});
     if(input._action==='agent.cart'){
