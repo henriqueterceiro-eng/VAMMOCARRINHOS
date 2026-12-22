@@ -12,7 +12,7 @@ Implementação validada e publicação autorizada pelo usuário em 22/12/2026. 
 
 ## Verificação
 
-- `node local/phones-lifecycle.test.cjs`: 40 cenários de identidade física, custódia, conserto, reserva, entrega, permissão, versões e recuperação.
+- `node local/phones-lifecycle.test.cjs`: 41 cenários de identidade física, custódia, conserto, reserva, entrega, permissão, versões, recuperação e reutilização de aparelho já reparado.
 - `node local/phones-lifecycle-api.test.cjs`: 14 cenários com adaptadores de planilha e gateway fictícios, incluindo lock sem reentrada do ScriptLock, perda de resposta, falha da gravação final e alteração de permissão no MDM.
 - `node local/phones.test.cjs`: 29 cenários existentes de responsabilidade e verificação funcional da identidade.
 - `node local/phones-adapters.test.cjs`: 22 cenários de integração e autorização.
@@ -34,5 +34,7 @@ Antes da atualização, os 13 arquivos remotos da implantação fixa 30 foram co
 O ensaio final de `local/deploy-presence.mjs` aprovou 14 arquivos, com hash `915de6d2787de1c4254f2bf954c401ee7aa1cf41b2fb0f2f584943c44b3cc705`. A publicação utiliza o mesmo portão com `--release`, mantendo o endereço do conector, backup e reversão automática. O portão exige autenticação nas três rotas de ciclo físico e confere as capacidades por `phones.health`, sem criar registros reais.
 
 Backend publicado da versão 30 para 31, com o mesmo hash do ensaio. Autenticação, inventário físico e retorno de conserto confirmados pelo portão; zero escritas em aparelhos reais para validação. A cópia anterior e o resultado estão no diretório privado ignorado `local/presence-remote/release-backup/`.
+
+A revisão final publicou a versão 32, hash `13885f41b9737b0cd4c45152d85220c95dd5b79b98cf02935e15ca5a32e6ce70`, para priorizar a reserva atual quando o substituto já tiver uma avaria encerrada no próprio histórico. O teste adicional confirmou que o botão abre a ocorrência que aguarda a reposição, preservando o episódio anterior. A fonte 31 foi conferida contra o commit publicado antes da atualização, e o portão confirmou novamente saúde e autenticação. Os arquivos públicos do frontend permaneceram iguais.
 
 O frontend segue pelo GitHub Pages na branch `main`. A verificação posterior compara os 58 arquivos públicos aos blobs do commit e confere a exclusão das ferramentas internas. A API mantém os escopos OAuth existentes; fotos pequenas são preservadas no diário autenticado, sem links públicos ou novos escopos do Drive.
