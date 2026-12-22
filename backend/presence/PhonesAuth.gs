@@ -53,8 +53,51 @@ function phonesVerifyGoogle_(credential) {
   return verified;
 }
 
+var PHONES_DIRECTORY_CACHE = 'phones_directory_v2';
+/* Coordinators (one base) and management (every base) approve damage reports.
+ * Rows edited by hand in the sheet are normalised; invalid rows grant nothing. */
+function phonesApprovers_() {
+  var sheet = phonesStateSheet_('Celulares_Aprovadores', false);
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  var seen = {};
+  return sheet.getRange(2, 1, sheet.getLastRow() - 1, 5).getValues().map(function (row) {
+    try { var entry = PhonesDomain.approverEntry({ role: row[0], base: row[1], email: row[2] }, PHONES_BASES); }
+    catch (_) { return null; }
+    entry.updatedBy = String(row[3] || '').toLowerCase();
+    entry.updatedAt = row[4] instanceof Date ? row[4].toISOString() : String(row[4] || '');
+    return entry;
+  }).filter(function (entry) {
+    var key = entry && entry.role + '|' + entry.base + '|' + entry.email;
+    if (!entry || seen[key]) return false;
+    return seen[key] = true;
+  });
+}
+function phonesSaveApprover_(actor, request, lock) {
+  if (!actor.central) PhonesDomain.fail('FORBIDDEN', 'Somente a gestão central altera o cadastro de coordenadores e gerência.');
+  var entry = PhonesDomain.approverEntry(request, PHONES_BASES), remove = request.remove === true;
+  return lock(function () {
+    var sheet = phonesStateSheet_('Celulares_Aprovadores', !remove);
+    var rows = sheet && sheet.getLastRow() > 1 ? sheet.getRange(2, 1, sheet.getLastRow() - 1, 5).getValues() : [];
+    var index = rows.findIndex(function (row) {
+      try { var known = PhonesDomain.approverEntry({ role: row[0], base: row[1], email: row[2] }, PHONES_BASES); }
+      catch (_) { return false; }
+      return known.role === entry.role && known.base === entry.base && known.email === entry.email;
+    });
+    if (remove) {
+      if (index < 0) PhonesDomain.fail('NOT_FOUND', 'Este cadastro já foi removido. Atualize a lista.');
+      sheet.deleteRow(index + 2);
+    } else {
+      if (index >= 0) PhonesDomain.fail('ALREADY_REGISTERED', 'Esta pessoa já está cadastrada com este papel.');
+      sheet.getRange(sheet.getLastRow() + 1, 1, 1, 5).setValues([[entry.role, entry.base, entry.email, actor.email, new Date()]]);
+    }
+    SpreadsheetApp.flush();
+    CacheService.getScriptCache().remove(PHONES_DIRECTORY_CACHE);
+    return entry;
+  });
+}
+
 function phonesDirectory_() {
-  var cache = CacheService.getScriptCache(), cached = cache.get('phones_directory_v1');
+  var cache = CacheService.getScriptCache(), cached = cache.get(PHONES_DIRECTORY_CACHE);
   if (cached) return JSON.parse(cached);
   var id = P_().getProperty('CARRINHOS_SHEET_ID') || PHONES_CARRINHOS_SHEET;
   var sheet = SpreadsheetApp.openById(id), people = [], access = {};
@@ -78,14 +121,16 @@ function phonesDirectory_() {
   var configured = P_().getProperty('CELULARES_ADMIN_EMAILS');
   var admins = configured ? configured.split(',').map(function (e) { return e.trim().toLowerCase(); }) :
     ['henrique.terceiro@vammo.com', 'marcelo@vammo.com', 'joao.chalela@vammo.com', 'isabelle.gomes@vammo.com'];
-  var directory = { people: people, access: access, admins: admins };
-  cache.put('phones_directory_v1', JSON.stringify(directory), 60);
+  var directory = { people: people, access: access, admins: admins, approvers: phonesApprovers_() };
+  cache.put(PHONES_DIRECTORY_CACHE, JSON.stringify(directory), 60);
   return directory;
 }
 function phonesActor_(credential) {
   var identity = phonesVerifyGoogle_(credential), directory = phonesDirectory_();
   var central = directory.admins.indexOf(identity.email) >= 0;
-  var bases = central ? PHONES_BASES.slice() : directory.access[identity.email] || [];
+  var approval = PhonesDomain.approvalScope(identity.email, directory.approvers || [], PHONES_BASES);
+  var bases = central || approval.manager ? PHONES_BASES.slice() : (directory.access[identity.email] || []).slice();
+  approval.bases.forEach(function (base) { if (bases.indexOf(base) < 0) bases.push(base); });
   if (!bases.length) PhonesDomain.fail('FORBIDDEN', 'Sua conta não tem acesso à gestão de celulares.');
-  return { sub: identity.sub, email: identity.email, central: central, bases: bases };
+  return { sub: identity.sub, email: identity.email, central: central, bases: bases, approverBases: approval.bases, manager: approval.manager };
 }

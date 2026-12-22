@@ -40,6 +40,10 @@ Rotas privadas: `phones.lifecycle.execute`, `phones.lifecycle.reconcile` e `phon
 
 Validação: `node local/phones-lifecycle.test.cjs` e `node local/phones-lifecycle-api.test.cjs`. Para o navegador, servir o app em 8796, iniciar `node local/browser-phones-lifecycle-server.cjs` (somente dados fictícios, escuta em `127.0.0.1:8797`), executar `local/browser-setup.js` e depois `local/browser-phones-lifecycle.js`. O cenário encaminha as chamadas privadas à fixture local e não acessa o Headwind real. O novo fluxo não é simulado pelo pacote offline atual; sua validação funcional usa esse servidor isolado.
 
+## Aprovação da avaria
+
+Avaria nova nasce `approval: 'pending'`; só coordenador da base ou gerência cadastrados em `Celulares_Aprovadores` executam `approve`/`reject` (`PhonesDomain.canApprove`). As outras etapas recusam com `APPROVAL_REQUIRED` enquanto a avaria estiver pendente. Ocorrências antigas sem o campo seguem aprovadas. `phones.access` devolve o ator (bases, `approverBases`, `manager`) para o login do gestor; `phones.approvers.save` cadastra ou remove (`remove: true`) e só aceita a gestão central. O diretório usa o cache `phones_directory_v2`, apagado a cada alteração do cadastro. `phones.health` informa `damageApproval`. Fluxo completo em `local/FLUXO-CELULARES-AVARIA-E-CONSERTO.md`; navegador: `local/browser-phones-approval.js`.
+
 ## Configuração e manutenção
 
 As propriedades existentes `HMDM_URL`, `HMDM_LOGIN`, `HMDM_PASSWORD` e `ONLINE_MIN` continuam válidas. Propriedades opcionais: `CARRINHOS_SHEET_ID`, `CELULARES_SHEET_ID`, `CELULARES_ADMIN_EMAILS`. Os escopos Apps Script são os mesmos da implantação anterior.

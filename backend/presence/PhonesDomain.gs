@@ -28,6 +28,29 @@ var PhonesDomain = (function () {
     return [raw.trim(), nextEmail].filter(Boolean).join('\n');
   }
   function canSee(actor, base) { return actor.central || !!base && actor.bases.indexOf(base) >= 0; }
+  /* Damage approval belongs to the base coordinator or to management (every
+   * base). Central custody alone never approves: the roles come only from the
+   * Celulares_Aprovadores register kept by central management. */
+  function approverRole(value) {
+    value = String(value || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    return /^(gerente|gerencia)$/.test(value) ? 'gerente' : /^coordena(dor|dora|cao)$/.test(value) ? 'coordenador' : '';
+  }
+  function approverEntry(input, bases) {
+    var role = approverRole(input && input.role), address = email(input && input.email), base = role === 'gerente' ? '' : String(input && input.base || '').trim();
+    if (!role) fail('INVALID_ROLE', 'Escolha coordenador da base ou gerência.');
+    if (!/^[^\s@]+@vammo\.com$/.test(address)) fail('INVALID_EMAIL', 'Informe um e-mail @vammo.com.');
+    if (role === 'coordenador' && bases.indexOf(base) < 0) fail('INVALID_BASE', 'Escolha a base do coordenador.');
+    return { role: role, base: base, email: address };
+  }
+  function approvalScope(address, approvers, bases) {
+    address = email(address);
+    var mine = (approvers || []).filter(function (entry) { return entry.email === address; });
+    var manager = mine.some(function (entry) { return entry.role === 'gerente'; });
+    var own = manager ? bases.slice() : mine.filter(function (entry) { return entry.role === 'coordenador' && bases.indexOf(entry.base) >= 0; })
+      .map(function (entry) { return entry.base; }).filter(function (base, i, all) { return all.indexOf(base) === i; });
+    return { manager: manager, bases: own };
+  }
+  function canApprove(actor, base) { return !!base && (actor.approverBases || []).indexOf(base) >= 0; }
   function view(raw, record) {
     var current = owner(raw.description);
     var device = Object.assign({}, raw, {
@@ -171,5 +194,6 @@ var PhonesDomain = (function () {
     }
     return { list: list, history: history, transfer: transfer, reconcile: reconcile, scopeDevice: scopeDevice };
   }
-  return { create: create, owner: owner, canSee: canSee, view: view, fail: fail, nameFromEmail:nameFromEmail,numberFor:numberFor };
+  return { create: create, owner: owner, canSee: canSee, view: view, fail: fail, nameFromEmail:nameFromEmail,numberFor:numberFor,
+    approverRole: approverRole, approverEntry: approverEntry, approvalScope: approvalScope, canApprove: canApprove };
 })();

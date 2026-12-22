@@ -19,6 +19,7 @@ Uma substituição envolve dois aparelhos físicos e dois cadastros distintos. O
 | Etapa | Ação na tela | Resultado |
 | --- | --- | --- |
 | 1. Registrar avaria | Selecionar o aparelho, informar defeito, descrever o ocorrido e anexar foto opcional | Abre uma ocorrência e preserva base, responsável, serial/IMEI e data do relato. Enquanto não houver recebimento, a responsabilidade continua identificada. |
+| 1a. Aprovar ou recusar | Coordenador da base ou gerência abre a avaria e aprova (observação opcional) ou recusa (motivo obrigatório) | Aprovada: a avaria passa a contar como **aguardando conserto** na base e libera as etapas físicas. Recusada: o aparelho volta ao uso com o mesmo responsável e a recusa fica no histórico. Quem registra e já aprova aquela base deixa a avaria aprovada no próprio registro. |
 | 2. Receber aparelho avariado | Confirmar o recebimento físico e o local onde ficou | Aparelho passa para a custódia central e fica indisponível para entrega. O responsável e a base anteriores permanecem na ocorrência. |
 | 3. Substituir aparelho | Escolher um substituto disponível, conferir serial/IMEI, colaborador e base e confirmar a entrega física | Novo aparelho assume o vínculo operacional. A substituição liga os dois patrimônios e a ocorrência de avaria. Pode ser concluída depois se não houver substituto. |
 | 4. Enviar ao conserto | Informar assistência, observação e confirmar envio físico | Aparelho aparece como Em conserto, com data automática do envio. Sua base de origem continua no histórico de avaria. |
@@ -44,6 +45,16 @@ Situações apresentadas: **Em uso**, **Avariado**, **Em conserto**, **Aguardand
 O painel mostra as contagens por base de avariados, em conserto, aguardando configuração/testes, reservados aguardando entrega e baixados. Os filtros incluem base, situação, defeito e busca por responsável, patrimônio, cadastro, serial ou IMEI. O histórico de cada aparelho mostra os episódios e suas datas.
 
 **Aparelhos avariados** conta patrimônios únicos na situação atual. **Ocorrências de avaria** conta os episódios: três quebras do mesmo aparelho são três ocorrências de um aparelho. A quantidade em conserto não é somada à quantidade de avariados fisicamente na base.
+
+## Aprovação da avaria (22/12/2026)
+
+- Aprovam: **coordenador** da base (só a sua base) e **gerência** (todas as bases). A gestão central sozinha não aprova; quem precisar aprovar se cadastra como gerência.
+- Cadastro em Gestão de celulares → **Aprovação de avarias: coordenadores e gerência**. Só a gestão central cadastra e remove; a lista fica na aba `Celulares_Aprovadores` (Papel, Base, Email, CadastradoPor, CadastradoEm). Linhas digitadas à mão na planilha também valem; papel ou e-mail inválido é ignorado.
+- Sem aprovador cadastrado, as avarias novas ficam aguardando aprovação e a tela avisa. Avarias registradas antes desta regra seguem como aprovadas.
+- Receber, reservar substituto, enviar ao conserto e as demais etapas recusam com `APPROVAL_REQUIRED` enquanto a avaria estiver pendente.
+- O quadro **Celulares defeituosos por base** mostra, por base, quantos aparelhos estão aguardando conserto (avaria aprovada e ainda não enviada à assistência), aguardando aprovação e em conserto. Cada número abre a lista já filtrada.
+- Acesso: o coordenador cadastrado entra pelo link de supervisor da sua base; a gerência cadastrada entra pelo link central. O cadastro de aprovador concede acesso à gestão de celulares dessas bases.
+- Listas longas (substituto, destinatário, cadastro do Headwind, quem recebeu) têm caixa de busca: digitar parte do nome, e-mail, número ou serial filtra a lista, sem diferenciar acento; com um único resultado ele já fica selecionado.
 
 ## Regras da troca e do retorno
 

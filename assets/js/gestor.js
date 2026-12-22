@@ -5456,11 +5456,24 @@ function isEmailAutorizado(email) {
     // Gestores também podem entrar como supervisor (pra testar/auditoria)
     if (GESTOR_EMAILS.includes(email)) return { ok: true };
     if (emailsBase.map(e => e.toLowerCase()).includes(email)) return { ok: true };
+    if (approvalGrantAllows(email)) return { ok: true };
     return { ok: false, motivo: `Seu e-mail não tem acesso de Supervisor da base ${_SUPERVISOR_BASE}. Peça pro gestor central liberar.` };
   }
   // Gestor central
   if (GESTOR_EMAILS.includes(email)) return { ok: true };
-  return { ok: false, motivo: 'Seu e-mail não está liberado pro Gestor central. Peça pro Henrique, Marcelo ou João liberar.' };
+  if (approvalGrantAllows(email)) return { ok: true };
+  return { ok: false, motivo: 'Seu e-mail não está liberado pro Gestor central. Peça pro Henrique, Marcelo ou João liberar. Coordenador de base entra pelo link de supervisor da base.' };
+}
+// Coordenadores (link da base) e gerência (link central) vêm do cadastro de aprovação de
+// avarias dos celulares. O servidor confere a conta Google; aqui fica só a lembrança de 12 h.
+function saveApprovalGrant(email, actor) {
+  try { localStorage.setItem('vammo_approval_grant', JSON.stringify({ email: String(email || '').toLowerCase(), bases: actor?.approverBases || [], manager: !!actor?.manager, ts: Date.now() })); } catch (_) {}
+}
+function approvalGrantAllows(email) {
+  let grant = null;
+  try { grant = JSON.parse(localStorage.getItem('vammo_approval_grant') || 'null'); } catch (_) {}
+  if (!grant || grant.email !== email || !(Date.now() - grant.ts < 12 * 3600000)) return false;
+  return isSupervisor() ? (grant.bases || []).includes(_SUPERVISOR_BASE) : grant.manager === true;
 }
 
 function showLoginInfo() {
@@ -5491,9 +5504,17 @@ function handleCredentialResponse(resp) {
   syncAcessosFromGAS(() => {
     const v2 = isEmailAutorizado(p.email);
     if (v2.ok) { finalizaLogin(p); return; }
-    document.getElementById('login-status').innerHTML = `❌ ${v2.motivo}<br><span style="font-size:11px;color:#666;">(entrou como ${p.email})</span>`;
-    document.getElementById('login-status').style.color = '#ef4444';
-    clearAuth();
+    const nega = () => {
+      document.getElementById('login-status').innerHTML = `❌ ${v2.motivo}<br><span style="font-size:11px;color:#666;">(entrou como ${p.email})</span>`;
+      document.getElementById('login-status').style.color = '#ef4444';
+      clearAuth();
+    };
+    // Último recurso: cadastro de coordenadores e gerência (aprovação de avarias dos celulares).
+    document.getElementById('login-status').innerHTML = '⏳ Conferindo o cadastro de coordenadores e gerência...';
+    VammoPhones.access(resp.credential).then(actor => {
+      saveApprovalGrant(p.email, actor);
+      if (isEmailAutorizado(p.email).ok) finalizaLogin(p); else nega();
+    }).catch(nega);
   });
 }
 function finalizaLogin(p) {

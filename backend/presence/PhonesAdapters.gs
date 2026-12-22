@@ -8,7 +8,7 @@ function phonesStateSheet_(name, create) {
   var book = SpreadsheetApp.openById(id), sheet = book.getSheetByName(name);
   if (!sheet && create) {
     sheet = book.insertSheet(name);
-    sheet.appendRow(name === 'Celulares_Vinculos' ? ['DeviceId', 'Registro_JSON'] : name === 'Celulares_Patrimonio' ? ['Operacao', 'Patrimonio', 'Estado', 'Autor', 'RegistradoEm', 'Conteudo_JSON'] : ['OperationId', 'DeviceId', 'Estado', 'Actor', 'CriadoEm', 'Conteudo_JSON']);
+    sheet.appendRow(name === 'Celulares_Vinculos' ? ['DeviceId', 'Registro_JSON'] : name === 'Celulares_Patrimonio' ? ['Operacao', 'Patrimonio', 'Estado', 'Autor', 'RegistradoEm', 'Conteudo_JSON'] : name === 'Celulares_Aprovadores' ? ['Papel', 'Base', 'Email', 'CadastradoPor', 'CadastradoEm'] : ['OperationId', 'DeviceId', 'Estado', 'Actor', 'CriadoEm', 'Conteudo_JSON']);
     sheet.setFrozenRows(1);
   }
   return sheet;

@@ -9,6 +9,9 @@ var PhonesLifecycle = (function () {
   function central(actor) { if (!actor.central) fail('FORBIDDEN', 'Esta etapa precisa ser confirmada pela gestão central.'); }
   function physical(cmd) { if (cmd.physicalConfirmed !== true) fail('PHYSICAL_CONFIRMATION', 'Confirme a conferência física do aparelho desta etapa.'); }
   function note(value) { value = String(value || '').trim(); if (value.length < 3 || value.length > 500) fail('INVALID_REASON', 'Descreva o ocorrido ou o serviço realizado (3 a 500 caracteres).'); return value; }
+  function optionalNote(value) { value = String(value || '').trim(); if (value.length > 500) fail('INVALID_REASON', 'Use no máximo 500 caracteres na observação.'); return value; }
+  // Cases opened before the approval step existed carry no approval field and stay approved.
+  function awaitingApproval(incident) { return !!incident && incident.approval === 'pending'; }
   function empty() { return {assets:{},cases:{},operations:{}}; }
   function fold(entries) {
     var state = empty();
@@ -61,7 +64,9 @@ var PhonesLifecycle = (function () {
         if (asset.status!=='normal') fail('INVALID_STATE','Este aparelho já tem uma avaria ou reserva em andamento.');
         if (!defects.includes(cmd.defect)) fail('INVALID_DEFECT','Selecione o defeito encontrado.');
         var description=note(cmd.note);
-        incident={id:'AV-'+cmd.operationId,assetId:asset.id,base:base,originOwner:selected.ownerEmail||'',defect:cmd.defect,note:description,reportedAt:at,reportedBy:actor.email,status:'open',replacementId:'',replacementStatus:'none'};
+        incident={id:'AV-'+cmd.operationId,assetId:asset.id,base:base,originOwner:selected.ownerEmail||'',defect:cmd.defect,note:description,reportedAt:at,reportedBy:actor.email,status:'open',replacementId:'',replacementStatus:'none',approval:'pending'};
+        // A base coordinator or manager reporting the damage approves it in the same step.
+        if(PhonesDomain.canApprove(actor,base)){incident.approval='approved';incident.approvedAt=at;incident.approvedBy=actor.email;incident.approvalNote='Aprovada no registro.';}
         asset.base=base;asset.status='damaged';asset.caseId=incident.id;asset.custody=selected.ownerEmail?'employee':'base';asset.lastOwner=selected.ownerEmail||'';
       } else {
         asset=state.assets[String(cmd.assetId||'')];
@@ -70,7 +75,14 @@ var PhonesLifecycle = (function () {
         if (asset.version!==cmd.expectedVersion) fail('STALE_ASSET','Esta etapa mudou. Atualize o aparelho antes de continuar.');
         if (pendingFor(state,asset.deviceId,asset.id)) fail('LIFECYCLE_PENDING','Confira primeiro a etapa pendente deste aparelho.');
         incident=state.cases[asset.caseId];if(!incident)fail('INVALID_STATE','Nenhuma ocorrência disponível para esta etapa.');incident=copy(incident);
+        if (cmd.kind === 'approve' || cmd.kind === 'reject') {
+          if(!PhonesDomain.canApprove(actor,incident.base))fail('FORBIDDEN','A avaria precisa ser aprovada pelo coordenador da base ou pela gerência.');
+          if(asset.status!=='damaged'||incident.status!=='open'||!awaitingApproval(incident))fail('INVALID_STATE','Esta avaria não está aguardando aprovação.');
+          if(cmd.kind==='approve'){incident.approval='approved';incident.approvedAt=at;incident.approvedBy=actor.email;incident.approvalNote=optionalNote(cmd.note);}
+          else{incident.approval='rejected';incident.status='rejected';incident.rejectedAt=at;incident.rejectedBy=actor.email;incident.rejectReason=note(cmd.note);incident.closedAt=at;asset.status='normal';}
+        } else {
         central(actor);
+        if(awaitingApproval(incident))fail('APPROVAL_REQUIRED','Aguarde a aprovação do coordenador da base ou da gerência antes desta etapa.');
         if (cmd.kind === 'receive') {
           physical(cmd);if(asset.status!=='damaged'||incident.receivedAt)fail('INVALID_STATE','O recebimento da avaria já foi registrado ou não está disponível.');
           var present=allDevices().find(function(device){return device.deviceId===asset.deviceId;});
@@ -127,6 +139,7 @@ var PhonesLifecycle = (function () {
           physical(cmd);if(!incident.receivedAt||!['damaged','configuring'].includes(asset.status)||incident.replacementStatus==='reserved')fail('INVALID_STATE','Receba o aparelho e confira a reserva antes da baixa definitiva.');
           incident.retireReason=note(cmd.note);incident.status='retired';incident.closedAt=at;asset.status='retired';asset.custody='retired';
         } else fail('INVALID_ACTION','Etapa de avaria desconhecida.');
+        }
       }
       asset.version++;asset.updatedAt=at;asset.updatedBy=actor.email;assets.push(asset);cases.push(incident);
       return {schema:1,id:cmd.operationId,actorSub:actor.sub,actorEmail:actor.email,at:at,kind:cmd.kind,phase:transfers.length?'pending':'confirmed',assets:assets,cases:cases,transfers:transfers,deviceIds:assets.map(function(a){return a.deviceId;}),photo:cmd.kind==='report'?String(cmd.photo||''):''};

@@ -10,6 +10,11 @@ function phonesDispatch_(request) {
       devices:function(){return app.list({central:true,bases:PHONES_BASES});},fresh:function(user,id){return app.scopeDevice(user,id).device;},transferPending:repository.pendingForDevice,
       transfer:function(user,input,lifeId){permittedLifecycleId=lifeId;try{return repository.operation(input.operationId)?app.reconcile(user,input.operationId):app.transfer(user,input);}finally{permittedLifecycleId='';}}});
     var action = request._action;
+    if (action === 'phones.access') return { ok: true, actor: actor };
+    if (action === 'phones.approvers.save') {
+      var saved = phonesSaveApprover_(actor, request, repository.lock);
+      return { ok: true, saved: saved, approvers: phonesVisibleApprovers_(actor, phonesDirectory_()) };
+    }
     var selectedBase = String(request.base || '');
     if (selectedBase && (!PhonesDomain.canSee(actor, selectedBase) || PHONES_BASES.indexOf(selectedBase) < 0)) PhonesDomain.fail('FORBIDDEN', 'Você não tem acesso a esta base.');
     if(action.indexOf('phones.lifecycle.')===0){
@@ -31,7 +36,7 @@ function phonesDispatch_(request) {
       var recipients = directory.people.filter(function (person) {
         return person.active && (actor.central || !person.base || actor.bases.indexOf(person.base) >= 0) && (!selectedBase || !person.base || person.base === selectedBase);
       }).map(function(person){return Object.assign({},person,{deviceName:PhonesDomain.nameFromEmail(person.email)});});
-      return { ok: true, devices: devices, people: recipients, actor: actor, bases: actor.bases,
+      return { ok: true, devices: devices, people: recipients, actor: actor, bases: actor.bases, approvers: phonesVisibleApprovers_(actor, directory),
         automaticDeviceNames:typeof gateway.rename==='function',lifecycleEnabled:!!lifecycle,locationCacheSeconds: LOC_CACHE_S, serverTime: new Date().toISOString() };
     }
     if (action === 'phones.history') return { ok: true, history: app.history(actor, request.deviceId) };
@@ -55,6 +60,15 @@ function phonesDispatch_(request) {
     var known = !!error.code;
     return { ok: false, error: { code: code, message: known ? error.message : 'Não foi possível concluir a consulta. Nenhuma confirmação foi apresentada. Tente novamente.' } };
   }
+}
+
+/* Everyone sees who approves damage in their own bases; central management sees
+ * and edits the whole register. Names come from the directory when known. */
+function phonesVisibleApprovers_(actor, directory) {
+  var names = {};
+  (directory.people || []).forEach(function (person) { names[person.email] = person.name; });
+  return (directory.approvers || []).filter(function (entry) { return actor.central || entry.role === 'gerente' || actor.bases.indexOf(entry.base) >= 0; })
+    .map(function (entry) { return { role: entry.role, base: entry.base, email: entry.email, name: names[entry.email] && names[entry.email] !== entry.email ? names[entry.email] : PhonesDomain.nameFromEmail(entry.email) }; });
 }
 
 /* Read-only deployment check. Never performs a device write. */

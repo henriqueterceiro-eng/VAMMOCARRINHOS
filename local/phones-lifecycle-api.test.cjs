@@ -4,16 +4,22 @@ const admin={sub:'central-1',email:'central.demo@vammo.com',central:true,bases:[
 function fixture(options={}){
   const ctx=vm.createContext({console,Date,Math,Number,JSON}),tables=new Map();let locked=false,locks=0,creates=0,mdmWrites=0,renameWrites=0,permissionDenied=false,loseReply=false,loseNameReply=false,failFinal=false;
   const raw=[{id:'1',number:'Quebrado teste',serial:'SERIAL-1',description:'pessoa.demo@vammo.com',base:'Mooca'}, {id:'2',number:'Reserva teste',serial:'SERIAL-2',description:'',base:''}];
-  for(const file of ['PhonesDomain','PhonesAdapters','PhonesLifecycle','PhonesApi'])vm.runInContext(fs.readFileSync('backend/presence/'+file+'.gs','utf8'),ctx);
+  for(const file of ['PhonesDomain','PhonesAdapters','PhonesLifecycle','PhonesApi','PhonesAuth'])vm.runInContext(fs.readFileSync('backend/presence/'+file+'.gs','utf8'),ctx);
   ctx.PHONES_BASES=admin.bases;ctx.LOC_CACHE_S=300;
   ctx.phonesHash_=value=>crypto.createHash('sha256').update(value).digest('hex');
-  ctx.phonesActor_=token=>{if(token==='admin')return copy(admin);if(token==='leader')return copy(leader);ctx.PhonesDomain.fail('AUTH_REQUIRED','Login necessário');};
-  ctx.phonesDirectory_=()=>({people:[{email:'pessoa.demo@vammo.com',name:'Pessoa de teste',base:'Mooca',active:true}]});
+  // The real phonesActor_ runs: only the Google check and the directory sheets are fictitious.
+  const identities={admin:{sub:admin.sub,email:admin.email},leader:{sub:leader.sub,email:leader.email},coord:{sub:'coord-1',email:'coord.demo@vammo.com'},outsider:{sub:'out-1',email:'outsider.demo@vammo.com'}};
+  ctx.phonesVerifyGoogle_=token=>{if(!identities[token])ctx.PhonesDomain.fail('AUTH_REQUIRED','Login necessário');return copy(identities[token]);};
+  const people=[{email:'pessoa.demo@vammo.com',name:'Pessoa de teste',base:'Mooca',active:true}];
+  ctx.phonesDirectory_=()=>({people,access:{[leader.email]:['Mooca']},admins:[admin.email],approvers:ctx.phonesApprovers_()});
+  ctx.CacheService={getScriptCache:()=>({get:()=>null,put(){},remove(){}})};
+  // Central management registered as management approves by default, as in the happy path.
+  if(options.approvers!==false)tables.set('Celulares_Aprovadores',[['gerente','',admin.email,'seed','2026-12-22T00:00:00.000Z']]);
   ctx.phonesGateway_=()=>({list:()=>copy(raw),get:id=>{const value=raw.find(d=>d.id===id);return value&&copy(value);},setDescription:(id,text)=>{assert.ok(locked);if(permissionDenied)ctx.PhonesDomain.fail('MDM_PERMISSION_DENIED','Sem permissão');mdmWrites++;raw.find(d=>d.id===id).description=text;if(loseReply)throw new Error('Lost reply');},invalidate(){}});
   if(options.naming){const original=ctx.phonesGateway_;ctx.phonesGateway_=()=>({...original(),rename:(id,number,expected)=>{assert.ok(locked);const device=raw.find(d=>d.id===id);assert.equal(device.number,expected.numberBefore);assert.equal(device.description,expected.description);renameWrites++;device.oldNumber=device.number;device.number=number;if(loseNameReply)throw new Error('Lost name response');}});}
   ctx.phonesStateSheet_=(name,create)=>{
     if(!tables.has(name)){if(!create)return null;creates++;tables.set(name,[]);}
-    return {getLastRow:()=>tables.get(name).length+1,getRange:(row,col,count,width)=>({getValues:()=>copy(tables.get(name).slice(row-2,row-2+count)),setValues:values=>{assert.ok(locked);if(failFinal&&name==='Celulares_Patrimonio'){const event=JSON.parse(values[0][5]);if(event.phase==='confirmed'&&event.transfers.length)throw new Error('Journal reply lost');}for(let i=0;i<values.length;i++)tables.get(name)[row-2+i]=copy(values[i]);}})};
+    return {getLastRow:()=>tables.get(name).length+1,getRange:(row,col,count,width)=>({getValues:()=>copy(tables.get(name).slice(row-2,row-2+count)),setValues:values=>{assert.ok(locked);if(failFinal&&name==='Celulares_Patrimonio'){const event=JSON.parse(values[0][5]);if(event.phase==='confirmed'&&event.transfers.length)throw new Error('Journal reply lost');}for(let i=0;i<values.length;i++)tables.get(name)[row-2+i]=copy(values[i]);}}),deleteRow:row=>{assert.ok(locked);tables.get(name).splice(row-2,1);}};
   };
   ctx.SpreadsheetApp={flush(){}};
   ctx.LockService={getScriptLock:()=>({tryLock:()=>{assert.equal(locked,false,'nested ScriptLock is forbidden');locked=true;locks++;return true;},releaseLock:()=>{assert.ok(locked);locked=false;}})};
@@ -22,7 +28,7 @@ function fixture(options={}){
   function execute(command,token='admin'){return api('lifecycle.execute',{command:{...command,operationId:command.operationId||crypto.randomUUID()}},token);}
   function report(){const r=execute({kind:'report',deviceId:'1',expectedDeviceVersion:0,expectedSerial:'SERIAL-1',expectedOwnerEmail:'pessoa.demo@vammo.com',defect:'screen',note:'Tela quebrada de teste'});assert.ok(r.ok);return list().devices.find(d=>d.deviceId==='1');}
   function stage(kind,extra={}){const item=list().devices.find(d=>d.deviceId==='1');return execute({kind,assetId:item.lifecycle.id,expectedVersion:item.lifecycle.version,physicalConfirmed:true,...extra});}
-  return {ctx,tables,raw,api,list,execute,report,stage,locks:()=>locks,creates:()=>creates,writes:()=>mdmWrites,renames:()=>renameWrites,setNameReplyLoss:value=>loseNameReply=value,setPermission:value=>permissionDenied=value,loseReply:()=>loseReply=true,setReplyLoss:value=>loseReply=value,failFinal:()=>failFinal=true,fixFinal:()=>failFinal=false};
+  return {ctx,tables,raw,people,api,list,execute,report,stage,locks:()=>locks,creates:()=>creates,writes:()=>mdmWrites,renames:()=>renameWrites,setNameReplyLoss:value=>loseNameReply=value,setPermission:value=>permissionDenied=value,loseReply:()=>loseReply=true,setReplyLoss:value=>loseReply=value,failFinal:()=>failFinal=true,fixFinal:()=>failFinal=false};
 }
 module.exports={fixture};
 if(require.main===module){
@@ -42,5 +48,22 @@ test('a spare reserved by central management moves to the target inventory scope
 test('repair return with a new MDM registration preserves one asset and all damage episodes',f=>{f.report();f.stage('receive');f.stage('sendRepair',{provider:'Assistência teste',note:'Trocar tela'});f.stage('receiveRepair',{note:'Tela substituída',formatted:true});const oldId=f.list().devices[0].lifecycle.id;f.raw.push({...f.raw[0],id:'9',number:'Cadastro após formatação',base:'SBC'});assert.equal(f.stage('release',{currentDeviceId:'9',testsConfirmed:true,note:'Configurado, testado e aprovado'}).confirmed,true);const list=f.list().devices;assert.equal(list.filter(d=>d.lifecycle?.id===oldId).length,1);assert.ok(!list.some(d=>d.deviceId==='1'));assert.equal(list.find(d=>d.deviceId==='9').responsibilityStatus,'available');assert.equal(list.find(d=>d.deviceId==='9').base,'Mooca');const detail=f.api('lifecycle.detail',{assetId:oldId});assert.equal(detail.incidents.length,1);assert.ok(detail.events.some(e=>e.kind==='report'));});
 test('a missing MDM registration remains in physical inventory after repair dispatch',f=>{f.report();f.stage('receive');f.stage('sendRepair',{provider:'Assistência teste',note:'Trocar tela'});f.raw.splice(0,1);const old=f.list().devices.find(d=>d.lifecycle);assert.equal(old.lifecycle.status,'repair');assert.equal(old.missingRegistration,true);assert.equal(old.ownerEmail,'');});
 test('malformed lifecycle rows fail closed instead of hiding damaged stock',f=>{f.report();f.tables.get('Celulares_Patrimonio')[0][5]='not json';assert.equal(f.list().error.code,'INVALID_LIFECYCLE_JOURNAL');assert.equal(f.writes(),0);});
+// Approval register and the approval step through the real dispatcher and actor.
+const leaderReport=f=>{const r=f.execute({kind:'report',deviceId:'1',expectedDeviceVersion:0,expectedSerial:'SERIAL-1',expectedOwnerEmail:'pessoa.demo@vammo.com',defect:'screen',note:'Tela quebrada relatada pelo líder'},'leader');assert.equal(r.ok,true,JSON.stringify(r));return f.list().devices.find(d=>d.deviceId==='1');};
+const addCoordinator=f=>f.api('approvers.save',{role:'coordenador',base:'Mooca',email:'Coord.Demo@vammo.com'});
+test('without anyone registered to approve, damage waits and central custody cannot move it',f=>{const item=f.report();assert.equal(item.lifecycle.incident.approval,'pending');assert.equal(f.stage('receive').error.code,'APPROVAL_REQUIRED');assert.equal(f.writes(),0);},{approvers:false});
+test('a registered coordinator gains the base scope and approves a supervisor report',f=>{assert.equal(f.api('access',{},'coord').error.code,'FORBIDDEN');const saved=addCoordinator(f);assert.equal(saved.ok,true);assert.deepEqual(copy(saved.saved),{role:'coordenador',base:'Mooca',email:'coord.demo@vammo.com'});
+  const access=f.api('access',{},'coord');assert.deepEqual(copy(access.actor.bases),['Mooca']);assert.deepEqual(copy(access.actor.approverBases),['Mooca']);assert.equal(access.actor.central,false);
+  const item=leaderReport(f);assert.equal(item.lifecycle.incident.approval,'pending');assert.equal(f.stage('receive').error.code,'APPROVAL_REQUIRED');
+  const asLeader=f.execute({kind:'approve',assetId:item.lifecycle.id,expectedVersion:item.lifecycle.version},'leader');assert.equal(asLeader.error.code,'FORBIDDEN');
+  const approved=f.execute({kind:'approve',assetId:item.lifecycle.id,expectedVersion:item.lifecycle.version,note:'Conferido com o líder'},'coord');assert.equal(approved.confirmed,true);
+  const after=f.list('coord').devices.find(d=>d.deviceId==='1');assert.equal(after.lifecycle.incident.approvedBy,'coord.demo@vammo.com');assert.equal(f.stage('receive').confirmed,true);assert.equal(f.writes(),1);});
+test('only central management edits the register, and removals revoke access at once',f=>{assert.equal(f.api('approvers.save',{role:'gerente',email:'leader.demo@vammo.com'},'leader').error.code,'FORBIDDEN');addCoordinator(f);
+  assert.equal(f.api('approvers.save',{role:'gerente',email:'coord.demo@vammo.com'},'coord').error.code,'FORBIDDEN');assert.equal(addCoordinator(f).error.code,'ALREADY_REGISTERED');
+  assert.equal(f.api('approvers.save',{role:'coordenador',base:'Lugar nenhum',email:'x.demo@vammo.com'}).error.code,'INVALID_BASE');assert.equal(f.api('approvers.save',{role:'gerente',email:'alguem@gmail.com'}).error.code,'INVALID_EMAIL');
+  const removed=f.api('approvers.save',{role:'coordenador',base:'Mooca',email:'coord.demo@vammo.com',remove:true});assert.equal(removed.ok,true);assert.equal(f.api('access',{},'coord').error.code,'FORBIDDEN');
+  assert.equal(f.api('approvers.save',{role:'coordenador',base:'Mooca',email:'coord.demo@vammo.com',remove:true}).error.code,'NOT_FOUND');assert.equal(f.tables.get('Celulares_Aprovadores').length,1);});
+test('management registered by hand in the sheet sees and approves every base',f=>{f.tables.set('Celulares_Aprovadores',[['Gerência','','outsider.demo@vammo.com','planilha',''],['supervisor','Mooca','leader.demo@vammo.com','planilha','']]);const access=f.api('access',{},'outsider');assert.equal(access.actor.manager,true);assert.deepEqual(copy(access.actor.bases),['Mooca','SBC']);const item=leaderReport(f);assert.equal(f.execute({kind:'approve',assetId:item.lifecycle.id,expectedVersion:item.lifecycle.version},'outsider').confirmed,true);},{approvers:false});
+test('each team sees who approves its bases; central management sees the whole register',f=>{addCoordinator(f);f.api('approvers.save',{role:'coordenador',base:'SBC',email:'coord.sbc@vammo.com'});const mine=f.list('leader').approvers.map(a=>a.role+'|'+a.base+'|'+a.email).sort();assert.deepEqual(mine,['coordenador|Mooca|coord.demo@vammo.com','gerente||central.demo@vammo.com']);assert.equal(f.list().approvers.length,3);assert.equal(f.list('leader').approvers.find(a=>a.base==='Mooca').name,'Coord Demo');});
 console.log(count+' lifecycle API, persistence, permissions and reentrant lock scenarios passed.');
 }
