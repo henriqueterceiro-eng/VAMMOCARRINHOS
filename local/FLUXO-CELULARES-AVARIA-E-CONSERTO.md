@@ -73,6 +73,8 @@ O motivo da avaria precisa ser informado; não é deduzido do status online do H
 
 Ao concluir a entrega, o cadastro do substituto recebe o responsável e a base confirmados. O cadastro anterior conserva a referência ao último responsável no histórico da ocorrência e deixa de representar um aparelho em uso por ele. Recebimento por avaria é uma ação específica: não usa a devolução comum que torna o aparelho disponível.
 
+O número legível do substituto no Headwind também passa a ser gerado pelo e-mail na entrega. Um código provisório não permanece como nome depois da confirmação. Quando houver nome igual em outro aparelho ou em uma migração pendente, o ID fixo é acrescentado para distinguir os cadastros. O ID numérico do MDM e o patrimônio não mudam. Aparelhos já atribuídos podem usar Atualizar nome pelo e-mail, sem registrar outra entrega. A mudança na tela física depende da sincronização do agente.
+
 ## Integração com o app atual
 
 `Celulares_Vinculos` e `Celulares_Historico` continuam acompanhando a atribuição pelo ID do Headwind e pelo serial. A nova aba `Celulares_Patrimonio` guarda o histórico físico, as avarias e as substituições em um diário de operações. É criada somente na primeira operação válida; consultar não cria registros. O diário permite listar aparelhos na assistência e conservar seu histórico mesmo quando um cadastro desaparece ou é substituído.

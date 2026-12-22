@@ -45,11 +45,11 @@ await fs.mkdir('local/presence-remote/release-backup', { recursive: true });
 await fs.writeFile('local/presence-remote/release-backup/content.json', JSON.stringify(remote));
 await fs.writeFile('local/presence-remote/release-backup/deployment.json', JSON.stringify(previous));
 await json('/content', 'PUT', { files });
-const version = await json('/versions', 'POST', { description: 'Celulares: avaria, reserva, entrega e conserto com patrimônio e histórico' });
+const version = await json('/versions', 'POST', { description: 'Celulares: nome automático pelo e-mail na entrega e sincronização do número no Headwind' });
 try {
   await json('/deployments/' + deploymentId, 'PUT', { deploymentConfig: { ...previous.deploymentConfig, versionNumber: version.versionNumber, description: 'Gestão de celulares e alertas · '+new Date().toISOString().slice(0,10) } });
   const base = 'https://script.google.com/macros/s/' + deploymentId + '/exec';
-  for (const action of ['phones.list','phones.location','phones.lifecycle.detail','phones.lifecycle.execute','phones.lifecycle.reconcile','agent.settings','agent.cart','agent.cart.analyze','agent.cart.status']) {
+  for (const action of ['phones.list','phones.location','phones.transfer','phones.reconcile','phones.lifecycle.detail','phones.lifecycle.execute','phones.lifecycle.reconcile','agent.settings','agent.cart','agent.cart.analyze','agent.cart.status']) {
     const response = await fetch(base, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify({ _action: action, credential: '' }) });
     const data = await response.json();
     if (data.ok !== false || data.error?.code !== 'AUTH_REQUIRED') throw new Error('O conector não confirmou a exigência de autenticação em '+action+'.');
@@ -57,11 +57,11 @@ try {
   let health;
   for(let attempt=0;attempt<6;attempt++){
     try{health=await(await fetch(base+'?action=phones.health')).json();}catch(_){health=null;}
-    if(health?.ok===true&&health.lifecycle===true&&health.physicalInventory===true&&health.repairReturn===true)break;
+    if(health?.ok===true&&health.lifecycle===true&&health.physicalInventory===true&&health.repairReturn===true&&health.automaticDeviceNames===true)break;
     if(attempt<5)await new Promise(resolve=>setTimeout(resolve,3000));
   }
-  if(health?.ok!==true||health.lifecycle!==true||health.physicalInventory!==true||health.repairReturn!==true)throw new Error('O conector não confirmou o inventário físico e o fluxo de conserto.');
-  const report = { version: version.versionNumber, previousVersion: previous.deploymentConfig.versionNumber, deploymentId, bundleHash: summary.bundleHash, authRequired: true, lifecycle:true,realDeviceWrites: 0 };
+  if(health?.ok!==true||health.lifecycle!==true||health.physicalInventory!==true||health.repairReturn!==true||health.automaticDeviceNames!==true)throw new Error('O conector não confirmou o inventário físico, o conserto e os nomes automáticos.');
+  const report = { version: version.versionNumber, previousVersion: previous.deploymentConfig.versionNumber, deploymentId, bundleHash: summary.bundleHash, authRequired: true, lifecycle:true,automaticDeviceNames:true,realDeviceWrites: 0 };
   await fs.writeFile('local/presence-remote/release-backup/result.json', JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report));
 } catch (error) {

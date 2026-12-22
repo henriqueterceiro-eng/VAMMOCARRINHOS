@@ -2,12 +2,12 @@ async (page) => {
   const results = [], errors = [];
   page.on('pageerror', error => errors.push(error.message));
   const check = (name, ok) => { if (!ok) throw new Error(name); results.push(name); };
+  await page.setViewportSize({ width: 1360, height: 900 });
   await page.getByRole('button', { name: 'Entrar para teste' }).click();
   await page.getByRole('button', { name: 'Gestão de celulares', exact: true }).click();
   await page.waitForFunction(() => document.querySelectorAll('.phone-card').length === 3);
   check('menu and heading use Gestão de celulares', await page.getByRole('heading', { name: 'Gestão de celulares', exact: true }).count() === 1);
   check('device without cart check-in is included', await page.locator('#phones-list').textContent().then(text => text.includes('Sem-checkin')));
-  await page.setViewportSize({ width: 1360, height: 900 });
   await page.waitForTimeout(350);
   await page.screenshot({ path: 'output/playwright/gestao-celulares-desktop.png' });
   const first = page.locator('.phone-card').filter({ has: page.getByRole('heading', { name: 'Celular 101', exact: true }) });

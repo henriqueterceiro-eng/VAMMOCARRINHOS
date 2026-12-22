@@ -3,6 +3,19 @@
 var PhonesDomain = (function () {
   function fail(code, message) { var e = new Error(message); e.code = code; throw e; }
   function email(value) { return String(value || '').trim().toLowerCase(); }
+  function nameFromEmail(value) {
+    value=email(value);if(!/^[a-z0-9._+\-]+@vammo\.com$/.test(value))return '';
+    return value.split('@')[0].split('+')[0].split(/[._-]+/).filter(Boolean).map(function(word,index){return index&&['da','das','de','do','dos','e'].includes(word)?word:word.charAt(0).toUpperCase()+word.slice(1);}).join(' ');
+  }
+  function numberFor(raw,recipient,devices) {
+    var name=nameFromEmail(recipient);if(!name)fail('INVALID_RECIPIENT','O e-mail não permite gerar o nome do responsável.');
+    function taken(value){value=value.toLowerCase();return devices.some(function(device){return String(device.id)!==String(raw.id)&&[device.number,device.oldNumber].some(function(n){return String(n||'').trim().toLowerCase()===value;});});}
+    var nameWithId=name+' - '+raw.id;
+    var target=[name.toLowerCase(),nameWithId.toLowerCase()].includes(String(raw.number||'').toLowerCase())?raw.number:taken(name)?nameWithId:name;
+    if(taken(target))fail('MDM_NAME_CONFLICT','O nome gerado já está em uso por outro aparelho. Confira os cadastros antes de continuar.');
+    if(raw.oldNumber&&raw.number!==target)fail('NAME_SYNC_PENDING','O celular ainda precisa sincronizar a troca anterior de nome. Conecte-o e atualize o Headwind antes de renomear novamente.');
+    return target;
+  }
   function owner(description) {
     var matches = String(description || '').match(/[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@vammo\.com\b/gi) || [];
     var unique = matches.map(email).filter(function (e, i, a) { return a.indexOf(e) === i; });
@@ -25,6 +38,10 @@ var PhonesDomain = (function () {
       mdmOwnerEmail: current, syncStatus: 'confirmed'
     });
     delete device.description;
+    delete device.oldNumber;
+    device.ownerName=nameFromEmail(device.ownerEmail);
+    device.nameSyncPending=!!raw.oldNumber;
+    device.needsNameUpdate=!!device.ownerName&&![device.ownerName.toLowerCase(),(device.ownerName+' - '+raw.id).toLowerCase()].includes(String(raw.number||'').toLowerCase());
     if (record && record.ownerEmail !== current) device.syncStatus = 'conflict';
     if (record && record.serial && raw.serial && record.serial !== raw.serial) device.syncStatus = 'hardware_changed';
     // A changed owner or reused MDM registration cannot disclose a different
@@ -59,9 +76,9 @@ var PhonesDomain = (function () {
         kind: String(input.kind || ''), toEmail: email(input.toEmail), toBase: String(input.toBase || ''),
         reason: String(input.reason || '').trim(), receiptConfirmed: input.receiptConfirmed === true
       };
-      if (['assign', 'return', 'release'].indexOf(request.kind) < 0) fail('INVALID_ACTION', 'Selecione uma operação válida.');
+      if (['assign', 'return', 'release', 'syncName'].indexOf(request.kind) < 0) fail('INVALID_ACTION', 'Selecione uma operação válida.');
       if (request.reason.length < 3 || request.reason.length > 500) fail('INVALID_REASON', 'Informe o motivo da alteração (3 a 500 caracteres).');
-      if (request.kind !== 'return' && !request.receiptConfirmed) fail('RECEIPT_REQUIRED', 'Confirme a entrega ou a devolução física do celular.');
+      if (!['return','syncName'].includes(request.kind) && !request.receiptConfirmed) fail('RECEIPT_REQUIRED', 'Confirme a entrega ou a devolução física do celular.');
       if (request.kind === 'assign' && !/^[^\s@]+@vammo\.com$/.test(request.toEmail)) fail('INVALID_RECIPIENT', 'Selecione o colaborador que recebeu o celular.');
       if (request.kind === 'release') request.toEmail = '';
       var hash = ports.hash(JSON.stringify({ actor: actor.sub, request: request }));
@@ -81,7 +98,11 @@ var PhonesDomain = (function () {
         if (!existing) {
           if (!Number.isInteger(request.expectedVersion) || device.version !== request.expectedVersion || device.ownerEmail !== request.expectedOwnerEmail) fail('STALE_DEVICE', 'O responsável mudou desde que você abriu a tela. Atualize a lista.');
           if (device.syncStatus === 'hardware_changed' || request.expectedSerial !== String(raw.serial || '')) fail('HARDWARE_CHANGED', 'O serial deste cadastro mudou. Confira o aparelho com a gestão central antes de transferir.');
-          if (!canSee(actor, request.toBase) || ports.bases.indexOf(request.toBase) < 0) fail('FORBIDDEN', 'Você não pode atribuir celulares a esta equipe.');
+          if(request.kind==='syncName'){
+            if(!device.ownerEmail||device.syncStatus!=='confirmed')fail('NAME_REQUIRES_OWNER','Confira o responsável atual antes de atualizar o nome pelo e-mail.');
+            request.toEmail=device.ownerEmail;request.toBase=device.base;
+            if(!ports.gateway.rename)fail('MDM_UNSUPPORTED','A atualização de nome ainda não está disponível nesta integração.');
+          }else if (!canSee(actor, request.toBase) || ports.bases.indexOf(request.toBase) < 0) fail('FORBIDDEN', 'Você não pode atribuir celulares a esta equipe.');
           if (request.kind === 'assign') {
             var person = ports.directory().find(function (p) { return email(p.email) === request.toEmail && p.active !== false; });
             if (!person) fail('INVALID_RECIPIENT', 'O colaborador não está no cadastro autorizado. Atualize o cadastro antes de transferir.');
@@ -89,14 +110,16 @@ var PhonesDomain = (function () {
           }
           if (request.kind === 'return') request.toEmail = device.ownerEmail;
           if (request.kind === 'return' && !device.ownerEmail) fail('INVALID_ACTION', 'Este aparelho não tem responsável para solicitar a devolução.');
-          var status = request.kind === 'return' ? 'awaiting_return' : request.kind === 'release' ? 'available' : 'assigned';
-          if (device.ownerEmail === request.toEmail && device.base === request.toBase && device.responsibilityStatus === status && device.syncStatus === 'confirmed') fail('NO_CHANGE', 'O aparelho já está com este responsável e nesta situação.');
+          var status = request.kind === 'syncName' ? device.responsibilityStatus : request.kind === 'return' ? 'awaiting_return' : request.kind === 'release' ? 'available' : 'assigned';
+          var automaticName=!!ports.gateway.rename&&['assign','syncName'].includes(request.kind),numberAfter=automaticName?numberFor(raw,request.toEmail,ports.gateway.list()):raw.number;
+          if (device.ownerEmail === request.toEmail && device.base === request.toBase && device.responsibilityStatus === status && device.syncStatus === 'confirmed' && numberAfter===raw.number) fail('NO_CHANGE', 'O aparelho já está com este responsável, nome e situação.');
           existing = {
             id: input.operationId, hash: hash, actorSub: actor.sub, actorEmail: actor.email,
             deviceId: request.deviceId, deviceNumber: raw.number, serial: raw.serial || '',
             fromEmail: device.ownerEmail, fromBase: device.base, toEmail: request.toEmail, toBase: request.toBase,
             previousVersion: device.version, status: status, kind: request.kind, reason: request.reason,
-            descriptionBefore: String(raw.description || ''), descriptionAfter: request.kind === 'return' ? String(raw.description || '') : descriptionFor(raw.description, request.toEmail),
+            numberBefore:raw.number,numberAfter:numberAfter,automaticName:automaticName,previousAssignedAt:current.record&&current.record.updatedAt||null,
+            descriptionBefore: String(raw.description || ''), descriptionAfter: ['return','syncName'].includes(request.kind) ? String(raw.description || '') : descriptionFor(raw.description, request.toEmail),
             createdAt: ports.now(), state: 'pending', originalRequest: Object.assign({}, request)
           };
           // Journal precedes every external write. Retrying the same ID reconciles it.
@@ -106,15 +129,22 @@ var PhonesDomain = (function () {
           if (existing.serial && raw.serial && existing.serial !== raw.serial) fail('HARDWARE_CHANGED', 'O serial mudou durante a conferência. A alteração precisa de revisão.');
           if (String(raw.description || '') !== existing.descriptionAfter) {
             if (String(raw.description || '') !== existing.descriptionBefore) fail('MDM_CONFLICT', 'O cadastro foi alterado diretamente no Headwind. Atualize a lista e confira o responsável.');
-            if (existing.kind !== 'return') ports.gateway.setDescription(existing.deviceId, existing.descriptionAfter);
+            if (!['return','syncName'].includes(existing.kind)) ports.gateway.setDescription(existing.deviceId, existing.descriptionAfter);
+          }
+          if(existing.automaticName){
+            var beforeRename=ports.gateway.get(existing.deviceId);
+            if(!beforeRename||existing.serial&&existing.serial!==String(beforeRename.serial||'')||String(beforeRename.description||'')!==existing.descriptionAfter)fail('MDM_CONFLICT','O aparelho ou o responsável mudou antes de atualizar o nome. Confira o cadastro.');
+            if(beforeRename.number!==existing.numberAfter)ports.gateway.rename(existing.deviceId,existing.numberAfter,{numberBefore:existing.numberBefore,serial:existing.serial,description:existing.descriptionAfter});
           }
           var confirmed = ports.gateway.get(existing.deviceId);
           if (confirmed && existing.serial && existing.serial !== String(confirmed.serial || '')) fail('HARDWARE_CHANGED', 'O serial mudou durante a confirmação. Confira o aparelho antes de concluir a transferência.');
           if (!confirmed || String(confirmed.description || '') !== existing.descriptionAfter) fail('PENDING_CONFIRMATION', 'O Headwind ainda não confirmou. A alteração está guardada; toque em Conferir atualização sem repetir a entrega.');
+          if(existing.automaticName&&confirmed.number!==existing.numberAfter)fail('PENDING_CONFIRMATION','O Headwind ainda não confirmou o novo nome. Confira a mesma atualização antes de repetir.');
+          if(existing.automaticName&&ports.gateway.confirmNumber)ports.gateway.confirmNumber(existing.numberBefore,existing.numberAfter);
           var record = {
             deviceId: existing.deviceId, serial: existing.serial, ownerEmail: existing.toEmail,
             base: existing.toBase, status: existing.status, version: existing.previousVersion + 1,
-            updatedAt: ports.now(), updatedBy: actor.email, operationId: existing.id
+            updatedAt: existing.kind==='syncName'&&existing.previousAssignedAt||ports.now(), updatedBy: actor.email, operationId: existing.id
           };
           ports.repository.saveRecord(record);
           existing.state = 'confirmed'; existing.confirmedAt = ports.now(); existing.confirmedBy = actor.email; existing.result = view(confirmed, record);
@@ -141,5 +171,5 @@ var PhonesDomain = (function () {
     }
     return { list: list, history: history, transfer: transfer, reconcile: reconcile, scopeDevice: scopeDevice };
   }
-  return { create: create, owner: owner, canSee: canSee, view: view, fail: fail };
+  return { create: create, owner: owner, canSee: canSee, view: view, fail: fail, nameFromEmail:nameFromEmail,numberFor:numberFor };
 })();

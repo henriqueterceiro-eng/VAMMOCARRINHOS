@@ -70,6 +70,7 @@ function phonesPublicOperation_(operation) {
     id: operation.id, deviceId: operation.deviceId, deviceNumber: operation.deviceNumber, serial: operation.serial || '',
     fromEmail: operation.fromEmail, toEmail: operation.toEmail, fromBase: operation.fromBase, toBase: operation.toBase,
     kind: operation.kind, status: operation.status, reason: operation.reason,
+    numberBefore:operation.numberBefore||operation.deviceNumber||'',numberAfter:operation.numberAfter||operation.deviceNumber||'',
     state: operation.state, actorEmail: operation.actorEmail, createdAt: operation.createdAt,
     confirmedAt: operation.confirmedAt || null, confirmedBy: operation.confirmedBy || null,
     errorCode: operation.errorCode || null
@@ -134,7 +135,7 @@ function phonesRawDevices_(fresh) {
 function phonesLightRaw_(device) {
   var info = device.info || {};
   return {
-    id: String(device.id), number: String(device.number || ''), description: String(device.description || ''),
+    id: String(device.id), number: String(device.number || ''), oldNumber:String(device.oldNumber||''), description: String(device.description || ''),
     serial: String(device.serial || info.serial || ''), imei: String(info.imei || device.imei || ''),
     configName: String(device.configName || ''), configId: device.configurationId,
     groups: (device.groups || []).map(function (group) { return String(group.name || ''); }),
@@ -166,6 +167,14 @@ function phonesGateway_(people) {
       locTs: hasLocation ? ts : null, locFonte: hasLocation ? location.gps ? 'GPS' : 'Rede' : ''
     });
   }
+  function invalidate(){var cache=CacheService.getScriptCache();cache.remove('phones_raw_devices_v1');cache.remove('devices');}
+  function fullDevice(id){
+    var known=phonesRawDevices_(false).find(function(raw){return raw.id===id;});if(!known)known=phonesRawDevices_(true).find(function(raw){return raw.id===id;});if(!known)return null;
+    var response;
+    try{response=phonesHeadwindRequest_('/rest/private/devices/number/'+encodeURIComponent(known.number),'get');}
+    catch(error){if(error.code!=='MDM_UNAVAILABLE')throw error;invalidate();known=phonesRawDevices_(true).find(function(raw){return raw.id===id;});if(!known)return null;response=phonesHeadwindRequest_('/rest/private/devices/number/'+encodeURIComponent(known.number),'get');}
+    var raw=response.data&&(response.data.device||response.data);if(!raw||String(raw.id)!==id)PhonesDomain.fail('HARDWARE_CHANGED','A identificação deste aparelho mudou no Headwind. Atualize a lista.');return {raw:raw,known:known};
+  }
   return {
     list: function () {
       var devices = phonesRawDevices_(false);
@@ -174,19 +183,29 @@ function phonesGateway_(people) {
       return devices.map(function (raw) { return normalize(raw, locations); });
     },
     get: function (id) {
-      var known = phonesRawDevices_(false).find(function (raw) { return raw.id === id; });
-      if (!known) known = phonesRawDevices_(true).find(function (raw) { return raw.id === id; });
-      if (!known) return null;
-      var response = phonesHeadwindRequest_('/rest/private/devices/number/' + encodeURIComponent(known.number), 'get');
-      var raw = response.data && (response.data.device || response.data);
-      if (!raw || String(raw.id) !== id) PhonesDomain.fail('HARDWARE_CHANGED', 'A identificação deste aparelho mudou no Headwind. Atualize a lista.');
-      var light = phonesLightRaw_(raw);
+      var found=fullDevice(id);if(!found)return null;var raw=found.raw,known=found.known,light = phonesLightRaw_(raw);
       if (!light.configName && light.configId === known.configId) light.configName = known.configName;
       return normalize(light, null);
     },
     location: phonesLocation_,
     setDescription: function (id, description) { phonesHeadwindRequest_('/rest/private/devices/' + id + '/description', 'post', description); },
-    invalidate: function () { var cache = CacheService.getScriptCache(); cache.remove('phones_raw_devices_v1'); cache.remove('devices'); }
+    rename: function(id,number,expected){
+      var found=fullDevice(id);if(!found)PhonesDomain.fail('NOT_FOUND','Aparelho não encontrado para atualizar o nome.');var raw=found.raw,light=phonesLightRaw_(raw);
+      if(raw.number===number)return;
+      if(raw.number!==expected.numberBefore||expected.serial&&light.serial!==expected.serial||String(raw.description||'')!==expected.description)PhonesDomain.fail('MDM_CONFLICT','O cadastro mudou antes da renomeação. Atualize e confira o aparelho.');
+      if(raw.oldNumber)PhonesDomain.fail('NAME_SYNC_PENDING','O aparelho ainda precisa sincronizar a troca de nome anterior.');
+      if(!Number.isInteger(raw.configurationId)||raw.configurationId<1||raw.groups!=null&&!Array.isArray(raw.groups))PhonesDomain.fail('MDM_UNSUPPORTED','O Headwind não forneceu a configuração e os grupos para preservar o cadastro ao renomear.');
+      if(typeof number!=='string'||!number.trim()||number.length>100||/[\/?&\r\n]/.test(number))PhonesDomain.fail('INVALID_DEVICE_NAME','O nome gerado não é válido para o Headwind.');
+      var peers=phonesRawDevices_(true);if(peers.some(function(device){return device.id!==id&&[device.number,device.oldNumber].some(function(name){return String(name||'').toLowerCase()===number.toLowerCase();});}))PhonesDomain.fail('MDM_NAME_CONFLICT','O nome já está associado a outro aparelho. Confira os cadastros.');
+      var payload={id:Number(id),number:number,description:String(raw.description||''),configurationId:raw.configurationId,groups:raw.groups||[],oldNumber:raw.number};
+      ['imei','phone','custom1','custom2','custom3'].forEach(function(field){payload[field]=raw[field]==null?null:raw[field];});
+      try{phonesHeadwindRequest_('/rest/private/devices','put',payload);}finally{invalidate();}
+    },
+    confirmNumber:function(before,after){
+      if(before===after||typeof getMap_!=='function'||typeof setMap_!=='function')return;
+      var map=getMap_(),changed=false;Object.keys(map).forEach(function(cart){if(map[cart]===before){map[cart]=after;changed=true;}});if(changed)setMap_(map);
+    },
+    invalidate: invalidate
   };
 }
 function phonesLocation_(raw) {

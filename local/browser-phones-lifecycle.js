@@ -5,7 +5,7 @@ async (page) => {
   page.on('pageerror',error=>errors.push(error.message));
   const control=async input=>(await page.request.post(mock+'/control',{data:input})).json();
   const stats=async()=>(await page.request.get(mock+'/stats')).json();
-  await page.request.post(mock+'/reset');
+  await page.request.post(mock+'/reset',{data:{naming:true}});
   await page.route('https://script.google.com/**',async route=>{
     if(route.request().method()!=='POST')return route.fallback();
     const input=JSON.parse(route.request().postData());if(!String(input._action).startsWith('phones.'))return route.fallback();
@@ -45,6 +45,7 @@ async (page) => {
   await dialog.getByRole('button',{name:'Reservar substituto',exact:true}).click();
   await dialog.getByRole('button',{name:'Confirmar entrega do substituto',exact:true}).waitFor();
   s=await stats();check('a replacement still with management is reserved without assigning its MDM record',s.devices.find(d=>d.deviceId==='2').ownerEmail===''&&s.devices.find(d=>d.deviceId==='2').lifecycle.status==='reserved'&&s.writes===1);
+  check('reserving a substitute does not rename its Headwind registration before handover',s.renames===0&&s.devices.find(d=>d.deviceId==='2').number==='Reserva teste');
   await page.setViewportSize({width:1440,height:1000});
   await page.screenshot({path:'output/playwright/celulares-substituto-aguardando-entrega.png'});
   await dialog.getByRole('button',{name:'Fechar',exact:true}).click();
@@ -61,6 +62,7 @@ async (page) => {
   await dialog.getByRole('button',{name:'Conferir etapa pendente',exact:true}).click();
   await dialog.getByRole('button',{name:'Enviar ao conserto',exact:true}).waitFor();
   s=await stats();check('lost delivery response recovers the assigned replacement without repeating the write',s.writes===2&&s.devices.find(d=>d.deviceId==='2').ownerEmail==='pessoa.demo@vammo.com');
+  check('actual replacement handover renames the MDM number once from the recipient email',s.renames===1&&s.devices.find(d=>d.deviceId==='2').number==='Pessoa Demo');
   await dialog.getByRole('button',{name:'Enviar ao conserto',exact:true}).click();await page.locator('#pl-note').fill('Trocar a tela e conferir toque');await page.locator('#pl-provider').fill('Assistência de teste');await page.locator('#pl-physical').check();
   await dialog.getByRole('button',{name:'Enviar ao conserto',exact:true}).click();await dialog.getByRole('button',{name:'Receber do conserto',exact:true}).waitFor();
   check('repair custody preserves the damaged phone and its source base',(await stats()).devices.find(d=>d.deviceId==='1').lifecycle.status==='repair');

@@ -53,6 +53,8 @@ node local/phones.test.cjs
 node local/phones-adapters.test.cjs
 node local/phones-lifecycle.test.cjs
 node local/phones-lifecycle-api.test.cjs
+node local/phones-naming.test.cjs
+node local/phones-naming-adapters.test.cjs
 node local/agent.test.cjs
 node local/agent-worker.test.cjs
 node local/nc-stock.test.cjs

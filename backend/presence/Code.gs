@@ -167,7 +167,7 @@ function doGet(e) {
   var p = (e && e.parameter) || {}, a = p.action || '', cb = p.callback || '';
   try {
     if (a === 'ping')    return out_({ ok: true, ts: new Date().toISOString() }, cb);
-    if (a === 'phones.health') return out_({ok:true,lifecycle:typeof PhonesLifecycle!=='undefined',physicalInventory:true,repairReturn:true},cb);
+    if (a === 'phones.health') return out_({ok:true,lifecycle:typeof PhonesLifecycle!=='undefined',physicalInventory:true,repairReturn:true,automaticDeviceNames:typeof PhonesDomain.numberFor==='function'},cb);
     if (a === 'devices') return out_({ ok: true, devices: fetchDevices_().map(function(d) { return { number: d.number, email: PhonesDomain.owner(d.email), online: d.online, battery: d.battery, lastUpdate: d.lastUpdate }; }) }, cb);
     if (a === 'map')     return out_({ ok: true, map: getMap_() }, cb);
 

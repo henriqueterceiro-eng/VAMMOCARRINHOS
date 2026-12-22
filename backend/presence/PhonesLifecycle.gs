@@ -150,7 +150,7 @@ var PhonesLifecycle = (function () {
           ports.store.append(existing);ports.store.refresh();
         }
         if(existing.phase==='pending'){
-          existing.transfers.forEach(function(input){ports.transfer(actor,input,existing.id);});
+          existing.transfers.forEach(function(input){var result=ports.transfer(actor,input,existing.id);if(result&&result.device)existing.assets.forEach(function(asset){if(asset.deviceId===result.device.deviceId)asset.number=result.device.number;});});
           var confirmed=copy(existing);confirmed.phase='confirmed';confirmed.confirmedAt=ports.now();confirmed.confirmedBy=actor.email;ports.store.append(confirmed);ports.store.refresh();
         }
         return {confirmed:true,operationId:existing.id};

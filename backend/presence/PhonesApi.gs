@@ -30,9 +30,9 @@ function phonesDispatch_(request) {
       });
       var recipients = directory.people.filter(function (person) {
         return person.active && (actor.central || !person.base || actor.bases.indexOf(person.base) >= 0) && (!selectedBase || !person.base || person.base === selectedBase);
-      });
+      }).map(function(person){return Object.assign({},person,{deviceName:PhonesDomain.nameFromEmail(person.email)});});
       return { ok: true, devices: devices, people: recipients, actor: actor, bases: actor.bases,
-        lifecycleEnabled:!!lifecycle,locationCacheSeconds: LOC_CACHE_S, serverTime: new Date().toISOString() };
+        automaticDeviceNames:typeof gateway.rename==='function',lifecycleEnabled:!!lifecycle,locationCacheSeconds: LOC_CACHE_S, serverTime: new Date().toISOString() };
     }
     if (action === 'phones.history') return { ok: true, history: app.history(actor, request.deviceId) };
     if (action === 'phones.location') {
