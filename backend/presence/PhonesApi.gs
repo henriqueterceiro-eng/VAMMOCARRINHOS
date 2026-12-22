@@ -1,26 +1,42 @@
 function phonesDispatch_(request) {
   try {
     var actor = phonesActor_(request.credential), directory = phonesDirectory_();
-    var repository = phonesRepository_(), gateway = phonesGateway_(directory.people);
+    var repository = phonesRepository_(), gateway = phonesGateway_(directory.people), lifecycle, permittedLifecycleId = '';
     var app = PhonesDomain.create({ repository: repository, gateway: gateway, directory: function () { return directory.people; },
-      bases: PHONES_BASES, now: function () { return new Date().toISOString(); }, hash: phonesHash_ });
+      bases: PHONES_BASES, now: function () { return new Date().toISOString(); }, hash: phonesHash_,
+      guardTransfer:function(id){if(lifecycle)lifecycle.guard(id,permittedLifecycleId);},
+      retryFailed:function(operation){return !!permittedLifecycleId&&['MDM_PERMISSION_DENIED','MDM_UNSUPPORTED'].includes(operation.errorCode);} });
+    if(typeof PhonesLifecycle!=='undefined')lifecycle=PhonesLifecycle.create({store:phonesLifecycleRepository_(),lock:repository.lock,hash:phonesHash_,bases:PHONES_BASES,now:function(){return new Date().toISOString();},people:function(){return directory.people;},
+      devices:function(){return app.list({central:true,bases:PHONES_BASES});},fresh:function(user,id){return app.scopeDevice(user,id).device;},transferPending:repository.pendingForDevice,
+      transfer:function(user,input,lifeId){permittedLifecycleId=lifeId;try{return repository.operation(input.operationId)?app.reconcile(user,input.operationId):app.transfer(user,input);}finally{permittedLifecycleId='';}}});
     var action = request._action;
     var selectedBase = String(request.base || '');
     if (selectedBase && (!PhonesDomain.canSee(actor, selectedBase) || PHONES_BASES.indexOf(selectedBase) < 0)) PhonesDomain.fail('FORBIDDEN', 'Você não tem acesso a esta base.');
+    if(action.indexOf('phones.lifecycle.')===0){
+      if(!lifecycle)PhonesDomain.fail('NOT_CONFIGURED','O fluxo de avaria ainda não está disponível.');
+      if(action==='phones.lifecycle.detail')return Object.assign({ok:true},lifecycle.detail(actor,String(request.assetId||'')));
+      if(action==='phones.lifecycle.reconcile')return Object.assign({ok:true},lifecycle.reconcile(actor,String(request.operationId||'')));
+      if(action==='phones.lifecycle.execute'){
+        if(!request.command||typeof request.command!=='object'||Array.isArray(request.command)||JSON.stringify(request.command).length>34000)PhonesDomain.fail('INVALID_COMMAND','Revise os dados desta etapa.');
+        return Object.assign({ok:true},lifecycle.execute(actor,request.command));
+      }
+      PhonesDomain.fail('INVALID_ACTION','Etapa de avaria desconhecida.');
+    }
     if (action === 'phones.list') {
-      var devices = app.list(actor).filter(function (device) { return !selectedBase || device.base === selectedBase; });
+      var devices = lifecycle?lifecycle.decorate(actor,app.list({central:true,bases:PHONES_BASES})):app.list(actor);devices=devices.filter(function (device) { return !selectedBase || device.base === selectedBase; });
       devices.forEach(function (device) {
         var pending = repository.pendingForDevice(device.deviceId);
-        if (pending) device.pending = { id: pending.id, actorEmail: pending.actorEmail, canReconcile: actor.central || pending.actorSub === actor.sub };
+        if (pending && !device.lifecyclePending) device.pending = { id: pending.id, actorEmail: pending.actorEmail, canReconcile: actor.central || pending.actorSub === actor.sub };
       });
       var recipients = directory.people.filter(function (person) {
         return person.active && (actor.central || !person.base || actor.bases.indexOf(person.base) >= 0) && (!selectedBase || !person.base || person.base === selectedBase);
       });
       return { ok: true, devices: devices, people: recipients, actor: actor, bases: actor.bases,
-        locationCacheSeconds: LOC_CACHE_S, serverTime: new Date().toISOString() };
+        lifecycleEnabled:!!lifecycle,locationCacheSeconds: LOC_CACHE_S, serverTime: new Date().toISOString() };
     }
     if (action === 'phones.history') return { ok: true, history: app.history(actor, request.deviceId) };
     if (action === 'phones.location') {
+      if(lifecycle)lifecycle.guard(String(request.deviceId||''));
       var before = app.scopeDevice(actor,request.deviceId);
       if (before.device.syncStatus!=='confirmed') PhonesDomain.fail('LOCATION_REQUIRES_REVIEW','Confira a divergência de responsável ou de aparelho antes de consultar a posição.');
       var position = gateway.location(before.raw);

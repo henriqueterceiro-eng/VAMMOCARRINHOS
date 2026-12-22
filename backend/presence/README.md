@@ -24,6 +24,18 @@ Antes de qualquer escrita no Headwind, a intenção é registrada com um ID de o
 
 As abas `Celulares_Vinculos` e `Celulares_Historico` são criadas na primeira alteração na planilha indicada por `CELULARES_SHEET_ID` ou na planilha de relatórios `FROTA_SHEET_ID`. Se nenhuma existir, o conector cria uma planilha própria. Consultar a lista não cria registros nem altera aparelhos. Não ordenar ou editar manualmente os campos JSON dessas abas.
 
+## Avaria, substituição e conserto
+
+O botão **Avaria e conserto** de cada aparelho permite registrar defeito e foto opcional. Receber o avariado mantém a origem e o último responsável na ocorrência e retira o vínculo ativo, sem torná-lo disponível. A gestão central pode reservar um substituto sem atribuí-lo, inclusive vindo de outra base. Só **Confirmar entrega do substituto**, com conferência física, atribui o novo cadastro ao destinatário e à base da ocorrência.
+
+Envio à assistência e entrega do substituto são independentes. O retorno fica em Aguardando configuração/testes, inclusive se formatado. **Configurar, testar e liberar** associa o cadastro atual do Headwind ao mesmo patrimônio após conferência de serial/IMEI ou etiqueta física quando não houver identificadores comparáveis. Identificadores divergentes não podem ser sobrepostos. Cadastros antigos vinculados deixam de contar como outra unidade e avarias de aparelhos removidos do MDM permanecem visíveis.
+
+`PhonesLifecycle.gs` mantém o diário `Celulares_Patrimonio`, criado na primeira operação válida. Cada etapa local é uma linha confirmada; etapas com escrita no MDM registram antes uma intenção pendente e reutilizam os recibos de responsabilidade. O mesmo ScriptLock protege a etapa física e a alteração de responsável, com reentrada somente dentro da mesma execução. Falha de resposta ou confirmação local mantém o bloqueio e permite **Conferir etapa pendente** sem repetir a entrega. Transferência e localização comuns respeitam esses bloqueios.
+
+Rotas privadas: `phones.lifecycle.execute`, `phones.lifecycle.reconcile` e `phones.lifecycle.detail`. A lista autenticada inclui situação física, avaria atual, custódia e etapa pendente. Supervisores registram e consultam suas bases; a gestão central confirma custódia, reservas, entregas, conserto e baixa definitiva. Fotos JPEG pequenas ficam no próprio diário autenticado, sem links públicos nem novos escopos do Drive. O GET `phones.health` fornece apenas capacidades do serviço.
+
+Validação: `node local/phones-lifecycle.test.cjs` e `node local/phones-lifecycle-api.test.cjs`. Para o navegador, servir o app em 8796, iniciar `node local/browser-phones-lifecycle-server.cjs` (somente dados fictícios, escuta em `127.0.0.1:8797`), executar `local/browser-setup.js` e depois `local/browser-phones-lifecycle.js`. O cenário encaminha as chamadas privadas à fixture local e não acessa o Headwind real. O novo fluxo não é simulado pelo pacote offline atual; sua validação funcional usa esse servidor isolado.
+
 ## Configuração e manutenção
 
 As propriedades existentes `HMDM_URL`, `HMDM_LOGIN`, `HMDM_PASSWORD` e `ONLINE_MIN` continuam válidas. Propriedades opcionais: `CARRINHOS_SHEET_ID`, `CELULARES_SHEET_ID`, `CELULARES_ADMIN_EMAILS`. Os escopos Apps Script são os mesmos da implantação anterior.

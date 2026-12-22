@@ -86,7 +86,7 @@
         const base = typeof isSupervisor === 'function' && isSupervisor() ? _SUPERVISOR_BASE : '';
         const data = await api('phones.list', { base });
         if (generation !== state.generation) return;
-        state.devices = data.devices; state.people = data.people || []; state.actor = data.actor; state.bases = data.bases || []; state.loaded = true; state.error = '';
+        state.devices = data.devices; state.people = data.people || []; state.actor = data.actor; state.bases = data.bases || []; state.lifecycleEnabled = !!data.lifecycleEnabled; state.loaded = true; state.error = '';
         _presDevices = data.devices.map(device => ({ ...device, email: device.ownerEmail, tokens: _nameTokens(device.number) }));
         _presLoaded = true; _presErro = '';
         $('phones-auth').hidden = true; $('phones-content').hidden = false;
@@ -96,7 +96,7 @@
         select.value = choices.includes(previous) ? previous : base || choices[0] || '';
         select.disabled = !!base || !state.actor.central && choices.length === 1;
         $('phones-updated').textContent = 'Consulta confirmada em ' + date(data.serverTime) + '. A localização indica o último ponto recebido e pode levar alguns minutos para atualizar.';
-        message(''); render();
+        message(''); render(); document.dispatchEvent(new Event('vammo:phones-updated'));
         if ($('panel-carrinhos')?.classList.contains('active')) renderCarrinhos();
       } catch (error) {
         if (generation !== state.generation) return;
@@ -125,13 +125,15 @@
     if (!state.loaded) { message(state.error || 'Consultando os celulares da equipe…'); return; }
     const query = ($('phones-search').value || '').trim().toLowerCase();
     const base = $('phones-base').value, filter = $('phones-filter').value;
-    const scoped = state.devices.filter(item => !base || item.base === base);
+    const scoped = state.devices.filter(item => !item.registrationCandidateFor && (!base || item.base === base));
     const visible = scoped.filter(item => {
-      const matches = !query || [item.number, item.ownerEmail, personName(item.ownerEmail), item.serial, item.imei, item.deviceId].join(' ').toLowerCase().includes(query);
-      const status = !filter || (filter === 'offline' ? !item.online : filter === 'pending' ? !!pendingFor(item) : item.responsibilityStatus === filter);
-      return matches && status;
+      const matches = !query || [item.number, item.ownerEmail, personName(item.ownerEmail), item.serial, item.imei, item.deviceId, item.lifecycle?.id, item.lifecycle?.incident?.originOwner, item.lifecycle?.incident?.note].join(' ').toLowerCase().includes(query);
+      const status = !filter || (filter.startsWith('life:') ? item.lifecycle?.status === filter.slice(5) : filter === 'offline' ? !item.online : filter === 'pending' ? !!pendingFor(item) || !!item.lifecyclePending : !item.lifecycleUnavailable && item.responsibilityStatus === filter);
+      const defect = $('phones-defect')?.value;
+      return matches && status && (!defect || item.lifecycle?.incident?.defect === defect);
     }).sort((a, b) => Number(!!pendingFor(b)) - Number(!!pendingFor(a)) || Number(b.responsibilityStatus === 'awaiting_return') - Number(a.responsibilityStatus === 'awaiting_return') || Number(a.deviceId) - Number(b.deviceId));
     $('phones-summary').textContent = scoped.length + ' aparelho(s) na equipe · ' + scoped.filter(item => item.online).length + ' com conexão recente · ' + scoped.filter(item => item.responsibilityStatus === 'awaiting_return').length + ' aguardando devolução';
+    if ($('phones-lifecycle-summary')) { const count = value => scoped.filter(item => item.lifecycle?.status === value).length; $('phones-lifecycle-summary').hidden = !state.lifecycleEnabled; const candidates = state.devices.filter(item => item.registrationCandidateFor && (!base || item.base === base)).length; $('phones-lifecycle-summary').textContent = count('damaged') + ' avariado(s) · ' + count('repair') + ' em conserto · ' + count('configuring') + ' aguardando configuração/testes · ' + count('reserved') + ' reservado(s) aguardando entrega · ' + count('retired') + ' baixado(s)' + (candidates ? '. ' + candidates + ' cadastro(s) com identificação já conhecida aguardam conferência no retorno de conserto; não somam outro aparelho.' : ''); }
     $('phones-list').innerHTML = visible.map(item => {
       const pending = pendingFor(item), hasLocation = Number.isFinite(item.lat) && Number.isFinite(item.lon);
       const warning = item.syncStatus === 'hardware_changed' ? 'O serial deste cadastro mudou. Confira o aparelho antes de transferir.' : item.syncStatus === 'conflict' ? 'O responsável no Headwind difere do vínculo registrado. Confira quem está com o celular.' : '';
@@ -142,8 +144,9 @@
         '<div class="phone-detail-row"><span class="responsibility-tag ' + escape(item.responsibilityStatus) + '">' + escape(labels[item.responsibilityStatus] || 'Conferir cadastro') + '</span><span>' + escape(item.base || 'Equipe não definida') + '</span></div>' +
         '<dl class="phone-metadata"><div><dt>Bateria</dt><dd>' + (item.battery == null ? 'Não informada' : escape(item.battery) + '%') + '</dd></div><div><dt>Última conexão</dt><dd title="' + escape(date(item.lastUpdate)) + '">' + escape(age(item.lastUpdate)) + '</dd></div><div><dt>Serial</dt><dd>' + escape(item.serial || 'Não informado') + '</dd></div><div><dt>IMEI</dt><dd>' + escape(item.imei || 'Não informado') + '</dd></div></dl>' +
         (warning ? '<p class="phone-warning">' + escape(warning) + '</p>' : '') +
+        (state.lifecycleEnabled ? '<div class="phone-life-state">' + (item.lifecycle ? '<strong>' + escape(({normal:'Operacional',damaged:'Avariado',repair:'Em conserto',configuring:'Aguardando configuração/testes',reserved:'Reservado — aguardando entrega',retired:'Baixado'})[item.lifecycle.status]) + '</strong><span>' + escape(item.lifecycle.id) + ' · ' + escape(({employee:'Com colaborador',base:'Na base',central:'Com a gestão central',repair:'Na assistência',retired:'Retirado de uso'})[item.lifecycle.custody]) + '</span>' + (item.lifecycle.incident ? '<span>' + escape(item.lifecycle.incident.note) + '</span>' : '') + (item.missingRegistration ? '<span>Cadastro não encontrado no Headwind. O patrimônio e o histórico foram preservados.</span>' : '') : '<span>Avaria e substituição mantêm o histórico deste aparelho.</span>') + '</div>' : '') +
         (pending ? '<div class="phone-pending-note"><p>Atualização em conferência. A entrega não precisa ser repetida.</p>' + (pending.canReconcile !== false ? '<button type="button" data-phone-action="reconcile" data-id="' + id + '">Conferir atualização</button>' : '<p>Aguardando conferência por ' + escape(pending.actorEmail) + '.</p>') + '</div>' : '') +
-        '<div class="phone-actions"><button type="button" data-phone-action="map" data-id="' + id + '" ' + (item.syncStatus !== 'confirmed' ? 'disabled' : '') + '>Localizar</button><button type="button" data-phone-action="history" data-id="' + id + '">Histórico</button><button type="button" class="phone-primary" data-phone-action="transfer" data-id="' + id + '" ' + (pending || item.syncStatus === 'hardware_changed' ? 'disabled' : '') + '>Alterar responsável</button></div>' +
+        '<div class="phone-actions"><button type="button" data-phone-action="map" data-id="' + id + '" ' + (item.syncStatus !== 'confirmed' || item.lifecycleUnavailable || item.lifecyclePending ? 'disabled' : '') + '>Localizar</button><button type="button" data-phone-action="history" data-id="' + id + '">Histórico</button><button type="button" class="phone-primary" data-phone-action="transfer" data-id="' + id + '" ' + (pending || item.syncStatus !== 'confirmed' || item.lifecycleUnavailable || item.lifecyclePending ? 'disabled' : '') + '>Alterar responsável</button>' + (state.lifecycleEnabled ? '<button type="button" data-phone-lifecycle="' + id + '" ' + (pending ? 'disabled' : '') + '>Avaria e conserto</button>' : '') + '</div>' +
         '<p class="phone-location-note">' + (hasLocation ? 'Última posição: ' + escape(date(item.locTs)) + ' · ' + escape(item.locFonte || 'Origem não informada') : 'A posição é consultada ao abrir Localizar.') + '</p></article>';
     }).join('') || '<div class="phones-empty"><h2>Nenhum celular encontrado</h2><p>' + (state.devices.length ? 'Revise os filtros de equipe, situação e busca.' : 'Os aparelhos aparecem pela equipe cadastrada, mesmo sem check-in em carrinho. Aparelhos sem equipe definida precisam ser vinculados pela gestão central.') + '</p></div>';
   }
@@ -183,7 +186,7 @@
     } catch (error) { if ($('phone-history-content')) $('phone-history-content').textContent = error.message; }
   }
   function transfer(id) {
-    const item = device(id); if (!item || pendingFor(item) || item.syncStatus === 'hardware_changed') return;
+    const item = device(id); if (!item || pendingFor(item) || item.syncStatus !== 'confirmed' || item.lifecycleUnavailable || item.lifecyclePending) return;
     const root = $('phones-dialog-content');
     root.innerHTML = '<div class="phone-dialog-heading"><h2 id="phones-dialog-title">Alterar responsável</h2><button type="button" data-close="phones-dialog" aria-label="Fechar alteração">×</button></div><p>Celular ' + escape(id) + ' · Serial ' + escape(item.serial || 'não informado') + '</p><p>Responsável atual: <strong>' + escape(item.ownerEmail || 'Sem responsável') + '</strong></p><form id="phone-transfer-form"><label>O que aconteceu?<select id="phone-transfer-kind"><option value="assign">Entregue a outro colaborador</option>' + (item.ownerEmail ? '<option value="return">Solicitar devolução</option><option value="release">Recebi a devolução: disponível</option>' : '') + '</select></label><label>Equipe<select id="phone-transfer-base">' + state.bases.map(base => '<option value="' + escape(base) + '"' + (base === item.base ? ' selected' : '') + '>' + escape(base) + '</option>').join('') + '</select></label><label id="phone-recipient-wrap">Quem recebeu?<select id="phone-recipient" required></select></label><label>Motivo<textarea id="phone-transfer-reason" minlength="3" maxlength="500" required placeholder="Ex.: troca de responsável após devolução do aparelho"></textarea></label><label class="phone-receipt" id="phone-receipt-wrap"><input id="phone-receipt" type="checkbox" required><span>Confirmo a entrega física ao colaborador ou o recebimento da devolução deste aparelho.</span></label><p class="phone-warning" id="phone-return-help" hidden>O aparelho continua vinculado ao responsável anterior até a devolução ser recebida.</p><p id="phone-transfer-error" class="phone-form-error" role="status"></p><div class="phone-form-actions"><button type="button" data-close="phones-dialog">Cancelar</button><button type="submit" class="phone-primary" id="phone-transfer-submit">Confirmar alteração</button></div></form>';
     const form = $('phone-transfer-form');
@@ -250,5 +253,5 @@
     if (action && !action.disabled) ({ map, history, transfer, reconcile })[action.dataset.phoneAction]?.(action.dataset.id);
   });
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && state.submitting) event.preventDefault(); });
-  window.VammoPhones = { setCredential, clear, render, refresh, changeBase, closeDialog, map, request: api, credential, authorize };
+  window.VammoPhones = { setCredential, clear, render, refresh, changeBase, closeDialog, map, request: api, credential, authorize, data:()=>({devices:state.devices,people:state.people,actor:state.actor,bases:state.bases,lifecycleEnabled:state.lifecycleEnabled}) };
 })();

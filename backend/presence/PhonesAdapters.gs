@@ -8,13 +8,13 @@ function phonesStateSheet_(name, create) {
   var book = SpreadsheetApp.openById(id), sheet = book.getSheetByName(name);
   if (!sheet && create) {
     sheet = book.insertSheet(name);
-    sheet.appendRow(name === 'Celulares_Vinculos' ? ['DeviceId', 'Registro_JSON'] : ['OperationId', 'DeviceId', 'Estado', 'Actor', 'CriadoEm', 'Conteudo_JSON']);
+    sheet.appendRow(name === 'Celulares_Vinculos' ? ['DeviceId', 'Registro_JSON'] : name === 'Celulares_Patrimonio' ? ['Operacao', 'Patrimonio', 'Estado', 'Autor', 'RegistradoEm', 'Conteudo_JSON'] : ['OperationId', 'DeviceId', 'Estado', 'Actor', 'CriadoEm', 'Conteudo_JSON']);
     sheet.setFrozenRows(1);
   }
   return sheet;
 }
 function phonesRepository_() {
-  var snapshots = {};
+  var snapshots = {}, lockDepth = 0;
   function rows(name) {
     if (snapshots[name]) return snapshots[name];
     var sheet = phonesStateSheet_(name, false);
@@ -58,9 +58,10 @@ function phonesRepository_() {
       delete snapshots.Celulares_Historico;
     },
     lock: function (work) {
+      if (lockDepth) return work();
       var lock = LockService.getScriptLock();
       if (!lock.tryLock(10000)) PhonesDomain.fail('BUSY', 'Outra alteração está sendo conferida. Aguarde alguns segundos e tente novamente.');
-      try { snapshots = {}; return work(); } finally { lock.releaseLock(); }
+      try { lockDepth++; snapshots = {}; return work(); } finally { lockDepth--; lock.releaseLock(); }
     }
   };
 }

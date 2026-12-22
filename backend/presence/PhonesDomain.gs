@@ -69,9 +69,13 @@ var PhonesDomain = (function () {
         var existing = ports.repository.operation(input.operationId);
         if (existing && !recovery && (existing.hash !== hash || existing.actorSub !== actor.sub)) fail('OPERATION_CONFLICT', 'Esta confirmação já foi usada para outra alteração. Atualize a lista.');
         if (existing && existing.state === 'confirmed') return { confirmed: true, operation: existing, device: existing.result };
-        if (existing && existing.state === 'failed') fail(existing.errorCode || 'TRANSFER_FAILED', existing.error || 'A alteração não foi concluída. Atualize a lista antes de tentar novamente.');
+        if (existing && existing.state === 'failed') {
+          if (recovery && ports.retryFailed && ports.retryFailed(existing)) { existing.state='pending'; ports.repository.saveOperation(existing); }
+          else fail(existing.errorCode || 'TRANSFER_FAILED', existing.error || 'A alteração não foi concluída. Atualize a lista antes de tentar novamente.');
+        }
         var current = scopeDevice(actor, request.deviceId);
         var raw = current.raw, device = current.device;
+        if (ports.guardTransfer) ports.guardTransfer(request.deviceId);
         var blocked = ports.repository.pendingForDevice(request.deviceId);
         if (blocked && blocked.id !== input.operationId) fail('TRANSFER_PENDING', 'Há uma alteração em conferência neste aparelho. Confirme a alteração pendente antes de iniciar outra.');
         if (!existing) {

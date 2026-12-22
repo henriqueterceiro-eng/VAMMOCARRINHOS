@@ -10,6 +10,7 @@ Apps de gestão, conferência do mecânico e acompanhamento do encarregado. HTML
 - `assets/js/qr-scanner.js`: câmera, leitura ao vivo, leitura por foto e liberação dos recursos.
 - `assets/js/interface.js`: navegação, etapas, estados de sincronização e componentes comuns.
 - `assets/js/phones.js`: gestão de celulares, última posição, troca de responsável, devolução e histórico.
+- `assets/js/phones-lifecycle.js`: avaria, recebimento, reserva sem entrega, substituição, conserto e retorno formatado no mesmo patrimônio.
 - `assets/js/nc-checklist.js`: foto de ferramenta encontrada ou quebrada e envio automático das solicitações de itens faltantes após o registro, com fila própria no celular.
 - `assets/js/nc-leader.js`: Resolver NC no próprio carrinho, com foto de encontrada ou reposição pelo carrinho mãe da base e destinatário confirmado.
 - `assets/js/nc-inbox.js`: aviso de ferramentas entregues no app do mecânico; abrir o aviso não aceita o recebimento.
@@ -50,6 +51,8 @@ node local/domain.test.cjs
 node local/check-source.cjs
 node local/phones.test.cjs
 node local/phones-adapters.test.cjs
+node local/phones-lifecycle.test.cjs
+node local/phones-lifecycle-api.test.cjs
 node local/agent.test.cjs
 node local/agent-worker.test.cjs
 node local/nc-stock.test.cjs

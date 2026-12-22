@@ -32,4 +32,4 @@ O backend foi publicado com `node local/deploy-carrinhos.mjs --release`, da vers
 
 O frontend recebeu identificação `2026.12.22.3` e referências dos arquivos atualizadas por conteúdo. O pacote oficial de 56 arquivos passou pela conferência de fonte e build. A publicação segue pelo GitHub Pages na branch `main`, com verificação posterior de correspondência dos arquivos públicos ao commit. A validação em produção deve ser somente de leitura; a entrega e o aceite funcionais foram testados no ambiente isolado.
 
-O fluxo de avaria/substituição de celulares permanece como proposta em `local/FLUXO-CELULARES-AVARIA-E-CONSERTO.md`, separado desta implementação de NCs. O caso informado foi preservado como rascunho privado ignorado pelo Git, sem atribuir nem dar como entregue o aparelho substituto.
+Na revisão de NCs, o fluxo de avaria/substituição de celulares ficou como proposta separada. A implementação posterior está documentada em `local/REVISAO-CELULARES-CONSERTO-2026-12-22.md`. O caso informado foi preservado como rascunho privado ignorado pelo Git; a publicação do fluxo não registra uma entrega física automaticamente.

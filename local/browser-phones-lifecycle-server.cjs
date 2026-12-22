@@ -1,0 +1,27 @@
+// Only fictitious hardware and people; the real Headwind gateway is never loaded.
+const http=require('node:http'),{fixture}=require('./phones-lifecycle-api.test.cjs');
+let test=fixture(),loseResponse='',failBefore='',calls=[];
+const server=http.createServer(async(req,res)=>{
+  res.setHeader('Content-Type','application/json');res.setHeader('Access-Control-Allow-Origin','*');
+  try{
+    const chunks=[];for await(const chunk of req)chunks.push(chunk);const input=JSON.parse(Buffer.concat(chunks).toString()||'{}');
+    if(req.url==='/reset'){test=fixture();loseResponse='';failBefore='';calls=[];res.end('{"ok":true}');return;}
+    if(req.url==='/control'){
+      if(input.loseResponse)loseResponse=input.loseResponse;if(input.failBefore)failBefore=input.failBefore;
+      if('mdmReplyLoss'in input)test.setReplyLoss(input.mdmReplyLoss);
+      if(input.reenroll)test.raw.push({...test.raw.find(d=>d.id==='1'),id:'9',number:'Cadastro após formatação',description:''});
+      res.end('{"ok":true}');return;
+    }
+    if(req.url==='/stats'){res.end(JSON.stringify({writes:test.writes(),calls,devices:test.list().devices}));return;}
+    if(req.url==='/api'){
+      calls.push({action:input._action,kind:input.command?.kind,operationId:input.command?.operationId});
+      if(failBefore&&input.command?.kind===failBefore){failBefore='';res.statusCode=503;res.end('{"ok":false}');return;}
+      const action=String(input._action||'').replace(/^phones\./,'');
+      const role=input.testRole==='leader'?'leader':'admin',result=test.api(action,{...input,credential:role},role);
+      if(loseResponse&&input.command?.kind===loseResponse&&result.ok){loseResponse='';res.statusCode=503;res.end('{"ok":false}');return;}
+      res.end(JSON.stringify(result));return;
+    }
+    res.statusCode=404;res.end('{"ok":false}');
+  }catch(error){res.statusCode=500;res.end(JSON.stringify({ok:false,message:error.message}));}
+});
+server.listen(8797,'127.0.0.1',()=>console.log('Fictitious lifecycle API listening on 127.0.0.1:8797'));
