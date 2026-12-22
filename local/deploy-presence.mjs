@@ -49,7 +49,7 @@ const version = await json('/versions', 'POST', { description: 'Gestão de celul
 try {
   await json('/deployments/' + deploymentId, 'PUT', { deploymentConfig: { ...previous.deploymentConfig, versionNumber: version.versionNumber, description: 'Gestão de celulares e alertas · '+new Date().toISOString().slice(0,10) } });
   const base = 'https://script.google.com/macros/s/' + deploymentId + '/exec';
-  for (const action of ['phones.list','phones.location']) {
+  for (const action of ['phones.list','phones.location','agent.settings','agent.cart']) {
     const response = await fetch(base, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify({ _action: action, credential: '' }) });
     const data = await response.json();
     if (data.ok !== false || data.error?.code !== 'AUTH_REQUIRED') throw new Error('O conector não confirmou a exigência de autenticação em '+action+'.');

@@ -64,7 +64,8 @@ function agentDispatch_(request) {
       var limits = AgentDomain.settings(request.limits);
       if (request.dailyLimit !== undefined && (!Number.isInteger(request.dailyLimit) || request.dailyLimit < 1 || request.dailyLimit > 500)) PhonesDomain.fail('INVALID_SETTINGS', 'O limite diário precisa estar entre 1 e 500 registros.');
       if (request.enabled !== undefined && typeof request.enabled !== 'boolean' || request.visionEnabled !== undefined && typeof request.visionEnabled !== 'boolean') PhonesDomain.fail('INVALID_SETTINGS', 'Configuração de monitoramento inválida.');
-      if (request.visionEnabled === true && !agentConfig_().keyReady) PhonesDomain.fail('AI_NOT_CONFIGURED', 'A chave da análise visual ainda precisa ser configurada no servidor. Os alertas de celulares podem funcionar separadamente.');
+      // Verify the key/model before any mutation; switching monitoring off stays available.
+      if (request.enabled !== false && (request.visionEnabled === true || request.enabled === true && agentConfig_().visionEnabled)) agentCheckVisionConfiguration_();
       agentWithLock_(function () {
         var props = P_(); props.setProperty('AGENT_ALERT_SETTINGS', JSON.stringify(limits));
         if (request.dailyLimit !== undefined) props.setProperty('AGENT_DAILY_LIMIT', String(request.dailyLimit));

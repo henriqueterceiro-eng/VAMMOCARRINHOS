@@ -1,4 +1,20 @@
 var AGENT_PROMPT_VERSION = 'tools-v1';
+function agentCheckVisionConfiguration_() {
+  var key=String(P_().getProperty('OPENAI_API_KEY')||'').trim(),cfg=agentConfig_();
+  if(!key)PhonesDomain.fail('AI_NOT_CONFIGURED','Cadastre OPENAI_API_KEY nas propriedades do Apps Script antes de ativar a análise visual.');
+  var response;
+  try { response=UrlFetchApp.fetch('https://api.openai.com/v1/models/'+encodeURIComponent(cfg.model),{method:'get',headers:{Authorization:'Bearer '+key},muteHttpExceptions:true}); }
+  catch (_) { PhonesDomain.fail('AI_UNAVAILABLE','Não foi possível conferir a conexão com a OpenAI. Tente salvar novamente em instantes.'); }
+  var status=response.getResponseCode();
+  if(status===401)PhonesDomain.fail('AI_CONFIGURATION','A OpenAI recusou a chave. Confira OPENAI_API_KEY no servidor.');
+  if(status===403||status===404)PhonesDomain.fail('AI_CONFIGURATION','A chave não confirmou acesso ao modelo configurado. Confira o projeto, o modelo e a permissão de leitura de modelos na OpenAI.');
+  if(status===429)PhonesDomain.fail('AI_RATE_LIMIT','A OpenAI limitou a conferência. Aguarde um pouco e tente salvar novamente.');
+  if(status!==200)PhonesDomain.fail('AI_UNAVAILABLE','A OpenAI não confirmou a configuração. O monitoramento visual não foi ativado por esta solicitação.');
+  var data;
+  try { data=JSON.parse(response.getContentText()); } catch (_) {}
+  if(!data||data.id!==cfg.model)PhonesDomain.fail('AI_CONFIGURATION','A OpenAI não confirmou o modelo esperado. Confira AGENT_OPENAI_MODEL no servidor.');
+  return {model:cfg.model,modelAccessConfirmed:true};
+}
 function agentVisionSchema_() {
   return { type: 'object', additionalProperties: false, required: ['summary', 'observations'], properties: {
     summary: { type: 'string' }, observations: { type: 'array', items: { type: 'object', additionalProperties: false,
