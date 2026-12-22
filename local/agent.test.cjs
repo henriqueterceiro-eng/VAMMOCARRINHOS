@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const crypto = require('node:crypto');
 const ctx = vm.createContext({ console });
-for (const file of ['PhonesDomain', 'AgentDomain', 'AgentStorage', 'AgentVision', 'AgentApi']) vm.runInContext(fs.readFileSync('backend/presence/' + file + '.gs', 'utf8'), ctx);
+for (const file of ['PhonesDomain', 'AgentDomain', 'AgentStorage', 'AgentVision', 'AgentManual', 'AgentApi']) vm.runInContext(fs.readFileSync('backend/presence/' + file + '.gs', 'utf8'), ctx);
 const domain = ctx.AgentDomain, now = Date.parse('2026-12-14T18:00:00Z');
 let count = 0;
 function check(name, run) { run(); count++; console.log('PASS', name); }
@@ -47,7 +47,7 @@ check('a team scan cannot clear alerts from another team or tools', () => { cons
 ctx.phonesHash_=v=>crypto.createHash('sha256').update(v).digest('hex');
 const properties=new Map([['OPENAI_API_KEY','test-key']]);
 ctx.P_=()=>({ getProperty:key=>properties.get(key), setProperty:(k,v)=>properties.set(k,v), deleteProperty:k=>properties.delete(k) });
-ctx.Utilities={ DigestAlgorithm:{SHA_256:'sha256'}, computeDigest:(alg,value)=>[...crypto.createHash(alg).update(Buffer.from(value)).digest()], base64Encode:bytes=>Buffer.from(bytes).toString('base64') };
+ctx.Utilities={formatDate:()=>new Date().toISOString().slice(0,10),DigestAlgorithm:{SHA_256:'sha256'}, computeDigest:(alg,value)=>[...crypto.createHash(alg).update(Buffer.from(value)).digest()], base64Encode:bytes=>Buffer.from(bytes).toString('base64') };
 const url='https://drive.google.com/uc?id=abcdefghijklmnopqrstuvwxyz123456';
 check('only published Drive photos can be downloaded by the worker', () => { assert.ok(ctx.agentPhotoId_(url)); for(const value of ['https://internal.example/private','http://127.0.0.1/a','https://drive.google.com.evil.invalid/uc?id=abc','data:image/jpeg;base64,AAA']) assert.equal(ctx.agentPhotoId_(value),''); });
 let payload, modelResponse={summary:'Observação',observations:[{tool,state:'visible',confidence:.95,slots:['sup'],note:'Ferramenta identificável'}]}, completed=true;

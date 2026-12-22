@@ -53,7 +53,7 @@ function agentQueue_(records, manual) {
 function agentPublicConfig_() {
   var cfg = agentConfig_(), run = null;
   try { run = JSON.parse(P_().getProperty('AGENT_LAST_RUN') || 'null'); } catch (_) {}
-  return { enabled: cfg.enabled, visionReady: cfg.keyReady && cfg.visionEnabled, keyReady: cfg.keyReady, visionEnabled: cfg.visionEnabled, limits: cfg.limits, dailyLimit: cfg.dailyLimit, lookbackDays: cfg.lookbackDays, lastRun: run };
+  return {mode:'manual',enabled:false,visionReady:cfg.keyReady,keyReady:cfg.keyReady,visionEnabled:false,perClickLimit:2,dailyRemaining:agentManualBudget_(cfg).remaining,limits:cfg.limits,dailyLimit:cfg.dailyLimit,lookbackDays:cfg.lookbackDays,lastRun:run};
 }
 function agentDispatch_(request) {
   try {
@@ -62,24 +62,19 @@ function agentDispatch_(request) {
     if (action === 'agent.settings') {
       if (!actor.central) PhonesDomain.fail('FORBIDDEN', 'Somente a gestão central altera os limites do agente.');
       var limits = AgentDomain.settings(request.limits);
-      if (request.dailyLimit !== undefined && (!Number.isInteger(request.dailyLimit) || request.dailyLimit < 1 || request.dailyLimit > 500)) PhonesDomain.fail('INVALID_SETTINGS', 'O limite diário precisa estar entre 1 e 500 registros.');
+      if (request.dailyLimit !== undefined && (!Number.isInteger(request.dailyLimit) || request.dailyLimit < 1 || request.dailyLimit > 100)) PhonesDomain.fail('INVALID_SETTINGS', 'O limite diário precisa estar entre 1 e 100 registros.');
       if (request.enabled !== undefined && typeof request.enabled !== 'boolean' || request.visionEnabled !== undefined && typeof request.visionEnabled !== 'boolean') PhonesDomain.fail('INVALID_SETTINGS', 'Configuração de monitoramento inválida.');
-      // Verify the key/model before any mutation; switching monitoring off stays available.
-      if (request.enabled !== false && (request.visionEnabled === true || request.enabled === true && agentConfig_().visionEnabled)) agentCheckVisionConfiguration_();
+      if(request.enabled===true||request.visionEnabled===true)PhonesDomain.fail('MANUAL_ONLY','O agente funciona somente por solicitação nas NCs de cada carrinho. Não há monitoramento automático.');
       agentWithLock_(function () {
         var props = P_(); props.setProperty('AGENT_ALERT_SETTINGS', JSON.stringify(limits));
-        if (request.dailyLimit !== undefined) props.setProperty('AGENT_DAILY_LIMIT', String(request.dailyLimit));
-        if (request.visionEnabled !== undefined) props.setProperty('AGENT_VISION_ENABLED', String(request.visionEnabled));
-        if (request.enabled !== undefined) {
-          var triggers = ScriptApp.getProjectTriggers().filter(function (trigger) { return trigger.getHandlerFunction() === 'agentRunScheduled'; });
-          if (request.enabled && !triggers.length) ScriptApp.newTrigger('agentRunScheduled').timeBased().everyMinutes(15).create();
-          if (!request.enabled) triggers.forEach(function (trigger) { ScriptApp.deleteTrigger(trigger); });
-          props.setProperty('AGENT_ENABLED', String(request.enabled));
-        }
+        if (request.dailyLimit !== undefined) props.setProperty('AGENT_MANUAL_DAILY_LIMIT', String(request.dailyLimit));
+        props.setProperty('AGENT_ENABLED','false');props.setProperty('AGENT_VISION_ENABLED','false');
+        ScriptApp.getProjectTriggers().filter(function(trigger){return trigger.getHandlerFunction()==='agentRunScheduled';}).forEach(function(trigger){ScriptApp.deleteTrigger(trigger);});
         agentStore_().put('Agente_Auditoria', Utilities.getUuid(), { actorEmail: actor.email, at: new Date().toISOString(), type: 'settings', limits: limits, enabled: agentConfig_().enabled, visionEnabled: agentConfig_().visionEnabled });
       });
       return { ok: true, config: agentPublicConfig_() };
     }
+    if(action==='agent.queue'||action==='agent.cart.queue')PhonesDomain.fail('MANUAL_ONLY','Abra as NCs deste carrinho no app atualizado e use Acionar IA. A fila automática foi desativada.');
     if (action === 'agent.review') return agentWithLock_(function () {
       var store = agentStore_(), alert = store.get('Agente_Alertas', String(request.alertId || ''));
       if (!alert || !PhonesDomain.canSee(actor, alert.base)) PhonesDomain.fail('FORBIDDEN', 'Este alerta não pertence à sua equipe.');
@@ -94,17 +89,17 @@ function agentDispatch_(request) {
     var source, sourceError = '';
     try { source = agentSource_(); } catch (error) { if (action !== 'agent.list') throw error; source = { records: [], malformed: 0, timestampConflicts: 0 }; sourceError = 'O histórico de carrinhos não pôde ser atualizado. Os alertas salvos continuam disponíveis.'; }
     var records = agentScopedRecords_(source, actor, selectedBase), store = agentStore_(), cfg = agentConfig_();
-    if (action === 'agent.cart' || action === 'agent.cart.queue') {
+    if (['agent.cart','agent.cart.analyze','agent.cart.status'].indexOf(action)>=0) {
       var target = AgentDomain.cart(request.cart), cartRecords = records.filter(function (r) { return r.carrinho === target; });
       var targetBase = source.cartBases?.[target] || cartRecords[0]?.base || AgentDomain.base(target);
       if (!targetBase || !PhonesDomain.canSee(actor, targetBase) || selectedBase && targetBase !== selectedBase) PhonesDomain.fail('NOT_FOUND', 'Este carrinho não está na equipe autorizada.');
-      if (action === 'agent.cart.queue') return { ok: true, queued: agentQueue_(cartRecords, true), config: agentPublicConfig_() };
+      if(action!=='agent.cart')return agentManualDispatch_(request,actor,cartRecords,store,cfg,target,targetBase);
       var cartFacts = agentFacts_(cartRecords, store, cfg), ncs = [], ncWarning = '';
       try { ncs = agentOpenCartNCs_(target); } catch (_) { ncWarning = 'Não foi possível consultar as pendências abertas. Esta investigação está incompleta.'; }
       if (!cartRecords.length && !source.cartBases?.[target] && !ncs.length && !ncWarning) PhonesDomain.fail('NOT_FOUND', 'Não há cadastro, pendências ou histórico deste carrinho nas fontes consultadas.');
       var cartAlerts = agentToolAlerts_({ records: cartRecords }, cartFacts);
       var dossier = AgentDomain.investigateCart(cartRecords, cartFacts, target, ncs, cartAlerts);
-      return { ok: true, dossier: dossier, base: targetBase, ncWarning: ncWarning, lookbackDays: cfg.lookbackDays, config: agentPublicConfig_() };
+      return { ok: true, dossier: dossier, analysisPlan:agentManualPlan_(cartRecords,cartFacts,ncWarning?[]:ncs,cfg),base: targetBase, ncWarning: ncWarning, lookbackDays: cfg.lookbackDays, config: agentPublicConfig_() };
     }
     if (action === 'agent.investigate' || action === 'agent.queue') {
       var cart = AgentDomain.cart(request.cart), scoped = records.filter(function (record) { return record.carrinho === cart; });
@@ -127,55 +122,6 @@ function agentDispatch_(request) {
   } catch (error) { return { ok: false, error: { code: error.code || 'AGENT_UNAVAILABLE', message: error.code ? error.message : 'A central de alertas não pôde concluir esta consulta. Tente novamente.' } }; }
 }
 
-/* Installed only by a central manager after configuration. No email or MDM write. */
-function agentRunScheduled() {
-  var cfg = agentConfig_(); if (!cfg.enabled) return;
-  var leaseId = Utilities.getUuid();
-  var acquired = agentWithLock_(function () { var props = P_(), lease = JSON.parse(props.getProperty('AGENT_RUN_LEASE') || 'null'); if (lease && lease.until > Date.now()) return false; props.setProperty('AGENT_RUN_LEASE', JSON.stringify({ id: leaseId, until: Date.now() + 10 * 60000 })); return true; });
-  if (!acquired) return;
-  var run = { at: new Date().toISOString(), phones: 'pending', vision: cfg.visionEnabled && cfg.keyReady ? 'pending' : 'not_configured', processed: 0 };
-  try {
-    try { agentScanPhones_({ central: true, bases: PHONES_BASES }); run.phones = 'ok'; } catch (_) { run.phones = 'unavailable'; }
-    try {
-      var source = agentSource_();
-      if (cfg.keyReady && cfg.visionEnabled) {
-        agentQueue_(source.records.filter(function (record) { return Date.parse(record.ts) >= Date.now() - 7 * 86400000; }), false);
-        for (var i = 0; i < 2; i++) { if (!agentProcessOne_(source, cfg)) break; run.processed++; }
-        run.vision = 'ok';
-      }
-      agentSyncAlerts_('tools', agentToolAlerts_(source, agentFacts_(source.records, agentStore_(), cfg)), function () { return true; });
-    } catch (_) { run.vision = 'unavailable'; }
-  } finally {
-    agentWithLock_(function () { var props = P_(), lease = JSON.parse(props.getProperty('AGENT_RUN_LEASE') || 'null'); if (lease?.id === leaseId) props.deleteProperty('AGENT_RUN_LEASE'); props.setProperty('AGENT_LAST_RUN', JSON.stringify(run)); });
-  }
-}
-function agentProcessOne_(source, cfg) {
-  var claim = agentWithLock_(function () {
-    var store = agentStore_(), data = store.all('Agente_Analises'), now = Date.now();
-    var jobs = Object.keys(data).map(function (key) { return data[key]; }).filter(function (job) { return ['queued', 'retry', 'processing'].indexOf(job.state) >= 0 && (!job.leaseUntil || job.leaseUntil < now) && (!job.retryAt || job.retryAt < now); });
-    jobs.sort(function (a, b) { return b.priority - a.priority || (a.priority ? Date.parse(a.ts) - Date.parse(b.ts) : Date.parse(b.ts) - Date.parse(a.ts)); });
-    var byId = {}; source.records.forEach(function (record) { byId[record.id] = record; });
-    var stale = jobs.filter(function (job) { return !byId[job.recordId] || byId[job.recordId].sourceHash !== job.sourceHash; });
-    stale.slice(0, 10).forEach(function (job) { job.state = 'superseded'; store.put('Agente_Analises', job.id, job); });
-    var job = jobs.find(function (job) { return byId[job.recordId]?.sourceHash === job.sourceHash; }); if (!job) return null;
-    var record = byId[job.recordId];
-    var props = P_(), day = Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'yyyy-MM-dd'), usage = JSON.parse(props.getProperty('AGENT_DAILY_USAGE') || '{}');
-    if (usage.day !== day) usage = { day: day, attempts: 0 };
-    if (usage.attempts >= cfg.dailyLimit) return null;
-    usage.attempts++; props.setProperty('AGENT_DAILY_USAGE', JSON.stringify(usage));
-    job.state = 'processing'; job.attempts++; job.leaseUntil = now + 10 * 60000; store.put('Agente_Analises', job.id, job);
-    return { job: job, record: record };
-  });
-  if (!claim) return false;
-  var job = claim.job, record = claim.record, previous = null;
-  source.records.forEach(function (candidate) { if (candidate.carrinho === record.carrinho && Date.parse(candidate.ts) < Date.parse(record.ts) && !candidate.integrityIssue && Object.values(candidate.fotos).some(Boolean)) previous = candidate; });
-  try {
-    var analysis = agentAnalyze_(record, previous, cfg);
-    Object.assign(job, analysis, { state: 'complete', completedAt: new Date().toISOString(), leaseUntil: null, source: record });
-  } catch (error) {
-    job.errorCode = error.code || 'AI_UNAVAILABLE'; job.state = job.attempts >= 3 || ['AI_CONFIGURATION', 'AI_REFUSED', 'INVENTORY_UNAVAILABLE', 'AI_INVALID_RESULT'].indexOf(job.errorCode) >= 0 ? 'failed' : 'retry';
-    job.retryAt = Date.now() + job.attempts * 30 * 60000; job.leaseUntil = null;
-  }
-  agentWithLock_(function () { agentStore_().put('Agente_Analises', job.id, job); });
-  return true;
-}
+/* Compatibility entry points are inert: existing triggers cannot call the AI. */
+function agentRunScheduled() {}
+function agentProcessOne_() { return false; }

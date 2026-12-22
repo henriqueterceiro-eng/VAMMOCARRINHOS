@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="vammo-release" content="2026.12.21.2">
+  <meta name="vammo-release" content="2026.12.22.1">
   <title>VAMMO · Gestor de Carrinhos</title>
   <link href="assets/fonts/fonts.css?v=95ef98bf3df8" rel="stylesheet">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
@@ -111,7 +111,7 @@
       </div>
     </nav>
     <div class="sidebar-footer">
-      <div class="version">Vammo Carrinhos · 21.12.26.2</div>
+      <div class="version">Vammo Carrinhos · 22.12.26.1</div>
       <div id="total-records-footer" style="margin-top:4px;">–</div>
     </div>
   </div>
@@ -358,13 +358,13 @@
         <div id="agent-content" hidden>
           <section id="agent-cart-report" class="agent-report agent-cart-report" hidden aria-live="polite" tabindex="-1"></section>
           <section id="agent-report" class="agent-report" hidden aria-live="polite"></section>
-          <section class="agent-health" id="agent-health" aria-label="Estado do monitoramento"></section>
+          <section class="agent-health" id="agent-health" aria-label="Estado do agente"></section>
           <div class="agent-stats" id="agent-stats"></div>
           <div class="agent-toolbar"><label>Equipe<select id="agent-base" onchange="VammoAgent.changeBase()"></select></label><label>Categoria<select id="agent-category" onchange="VammoAgent.render()"><option value="">Ferramentas e celulares</option><option value="tools">Ferramentas</option><option value="phones">Celulares</option></select></label><label>Situação<select id="agent-status" onchange="VammoAgent.render()"><option value="active">Pedem atenção</option><option value="in_review">Em conferência</option><option value="checked">Conferidos</option><option value="cleared">Sinal não persiste</option><option value="all">Todos</option></select></label><label>Buscar<input type="search" id="agent-search" placeholder="Carrinho, ferramenta ou celular" oninput="VammoAgent.render()"></label></div>
           <div class="agent-list-heading"><h2>O que precisa ser conferido</h2><button type="button" onclick="VammoAgent.scan()">Conferir celulares agora</button></div>
           <div id="agent-alerts" class="agent-alerts" aria-live="polite"></div>
           <section class="agent-investigation"><div class="agent-section-heading"><div><p class="agent-eyebrow">Encontre o intervalo, confira as evidências</p><h2>Investigar uma ferramenta</h2></div><span class="agent-tag">Com revisão do líder</span></div><p>Compare a última presença identificável com o primeiro sinal posterior de ausência. Fotos inconclusivas ficam indicadas na linha do tempo.</p><form id="agent-investigation-form" onsubmit="event.preventDefault();VammoAgent.investigate()"><label>Carrinho<select id="agent-cart" onchange="VammoAgent.renderTools()" required></select></label><label>Ferramenta<select id="agent-tool" required></select></label><button class="btn-primary" type="submit" id="agent-investigate">Ver evidências</button></form><p id="agent-coverage" class="agent-coverage"></p><p id="agent-vision-status" class="agent-coverage"></p></section>
-          <details id="agent-settings" class="agent-settings" hidden><summary>Configurar monitoramento e limites</summary><form id="agent-settings-form" onsubmit="VammoAgent.saveSettings(event)"><label class="agent-checkbox"><input type="checkbox" id="agent-enabled">Monitorar a operação a cada 15 minutos</label><label class="agent-checkbox"><input type="checkbox" id="agent-vision-enabled">Processar a fila de análise visual</label><div id="agent-limit-fields" class="agent-limit-fields"></div><label>Máximo de registros enviados para IA por dia<input id="agent-daily-limit" type="number" min="1" max="500" required></label><button type="submit" class="btn-primary">Salvar configuração</button></form></details>
+          <details id="agent-settings" class="agent-settings" hidden><summary>Limites das investigações</summary><form id="agent-settings-form" onsubmit="VammoAgent.saveSettings(event)"><p>A IA só analisa as NCs do carrinho quando você aciona o botão. Cada acionamento analisa até 2 registros.</p><div id="agent-limit-fields" class="agent-limit-fields"></div><label>Máximo de análises da operação por dia<input id="agent-daily-limit" type="number" min="1" max="100" required></label><button type="submit" class="btn-primary">Salvar limites</button></form></details>
         </div>
         <dialog id="agent-dialog" class="phones-dialog" aria-labelledby="agent-dialog-title"><div id="agent-dialog-content"></div></dialog>
       </section>
@@ -905,11 +905,11 @@
 
 <script src="assets/js/domain.js?v=8147106ba940" defer></script>
 <script src="assets/js/interface.js?v=a183da6b76a1" defer></script>
-<script src="assets/js/phones.js?v=94f168beb489" defer></script>
-<script src="assets/js/agent.js?v=51827cddc83f" defer></script>
+<script src="assets/js/phones.js?v=03e93df20c70" defer></script>
+<script src="assets/js/agent.js?v=6953b9c69c9d" defer></script>
 <script src="assets/js/carts-ui.js?v=6019cb042a17" defer></script>
 <script src="assets/js/cart-3d.js?v=cd32ab857689" defer></script>
 <script src="assets/js/gestor.js?v=181512e016cb" defer></script>
-<script src="assets/js/nc-workflow.js?v=fbe30b9a2243" defer></script>
+<script src="assets/js/nc-workflow.js?v=c662b73c22d5" defer></script>
 </body>
 </html>

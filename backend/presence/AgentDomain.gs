@@ -117,5 +117,20 @@ var AgentDomain = (function () {
     return { cart: target, issues: issues, reports: Object.keys(reports).map(function (tool) { return reports[tool]; }), latest: scoped.length ? scoped[scoped.length - 1] : null, photoHistory:photoHistory,
       coverage: { records: scoped.length, analyzed: scoped.filter(function (r) { return !!facts[r.id] && !r.integrityIssue; }).length, recordsWithPhotos:photoRecords.length, recordsWithAllPhotos:photoRecords.filter(function (record) { return photoCount(record)===3; }).length, recordsWithoutPhotos:scoped.length-photoRecords.length, photoCount:photoRecords.reduce(function (sum,record) { return sum+photoCount(record); },0) } };
   }
-  return { defaults: DEFAULTS, settings: settings, cart: cart, base: base, phoneAlerts: phoneAlerts, observation: observation, investigate: investigate, investigateCart: investigateCart, mergeAlerts: mergeAlerts };
+  function investigationCandidates(records,facts,ncs,limit) {
+    var ordered=records.slice().sort(function(a,b){return Date.parse(a.ts)-Date.parse(b.ts)||a.id.localeCompare(b.id);});
+    var eligible=ordered.filter(function(r){return !r.integrityIssue&&!facts[r.id]&&Object.keys(r.ferramentas||{}).length&&['sup','inf','elv'].some(function(slot){return typeof r.fotos?.[slot]==='string'&&r.fotos[slot].trim();});}),chosen=[];
+    function add(r){if(r&&eligible.indexOf(r)>=0&&chosen.indexOf(r)<0&&chosen.length<limit)chosen.push(r);}
+    (ncs||[]).forEach(function(nc){
+      var signal=ordered.find(function(r){return r.id===nc.recId;}),at=Date.parse(signal?.ts||nc.ts);
+      var before=eligible.filter(function(r){return Date.parse(r.ts)<at;});
+      add(before[before.length-1]);add(signal);
+    });
+    add(eligible[eligible.length-1]);
+    var dates=(ncs||[]).map(function(nc){return Date.parse(nc.ts);}).filter(Number.isFinite);
+    eligible.sort(function(a,b){function distance(r){return dates.length?Math.min.apply(null,dates.map(function(at){return Math.abs(Date.parse(r.ts)-at);})): -Date.parse(r.ts);}return distance(a)-distance(b);}).forEach(add);
+    return chosen;
+  }
+
+  return { defaults: DEFAULTS, settings: settings, cart: cart, base: base, phoneAlerts: phoneAlerts, observation: observation, investigate: investigate, investigateCart: investigateCart, investigationCandidates: investigationCandidates, mergeAlerts: mergeAlerts };
 })();

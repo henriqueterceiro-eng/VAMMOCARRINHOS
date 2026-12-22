@@ -25,6 +25,7 @@
     state.records.sort((a,b)=>Date.parse(b.ts)-Date.parse(a.ts));state.profiles.cartList=state.carts;state.version=2;save(state);
     const cached=JSON.parse(localStorage.getItem('vammo_carts')||'[]');extra.forEach(c=>{if(!cached.some(saved=>saved.nome===c.nome))cached.push(c)});localStorage.setItem('vammo_carts',JSON.stringify(cached));
   }
+  if(state.config.mode!=='manual'){Object.assign(state.config,{mode:'manual',enabled:false,visionEnabled:false,visionReady:true,keyReady:true,perClickLimit:2,dailyLimit:10,demo:true});state.queued=0;save(state);}
   if(!localStorage.getItem('vammo_demo_seeded')){
     const seed={vammo_carts:state.carts,vammo_registros:state.records,vammo_colab_emails:state.people.map(p=>p.email),vammo_supervisor_emails:{Mooca:['lider.demo@vammo.com']},vammo_supervisores:[{nome:'Líder de demonstração',email:'lider.demo@vammo.com',base:'Mooca'}],vammo_estoque:state.estoque,vammo_precos:state.precos,vammo_perfis_cache:state.profiles};
     Object.entries(seed).forEach(([key,value])=>localStorage.setItem(key,JSON.stringify(value)));
@@ -79,12 +80,26 @@
     const scoped=state.records.filter(r=>PhonesDomain.canSee(user,AgentDomain.base(r.carrinho))&&(!base||AgentDomain.base(r.carrinho)===base));
     if(input._action==='agent.list')return {ok:true,actor:user,bases:user.bases,alerts:Object.values(state.alerts).filter(a=>PhonesDomain.canSee(user,a.base)&&(!base||a.base===base)),catalog:state.carts.filter(c=>PhonesDomain.canSee(user,c.base)&&(!base||c.base===base)).map(c=>({cart:c.nome,base:c.base,tools:DEMO_TOOLS.flatMap(category=>category.items)})),config:state.config,coverage:{records:scoped.length,analyzed:scoped.filter(r=>state.facts[r.id]).length,queued:state.queued||0,failed:0},sourceWarnings:0,serverTime:new Date().toISOString()};
     if(input._action==='agent.scan'){refreshAlerts();return {ok:true,phoneAlerts:Object.values(state.alerts).filter(a=>a.category==='phones'&&PhonesDomain.canSee(user,a.base)).length}};
-    if(input._action==='agent.cart'||input._action==='agent.cart.queue'){
+    if(['agent.queue','agent.cart.queue'].includes(input._action))throw Object.assign(new Error('Use o botão de IA nas NCs do carrinho.'),{code:'MANUAL_ONLY'});
+    if(['agent.cart','agent.cart.analyze','agent.cart.status'].includes(input._action)){
       const target=AgentDomain.cart(input.cart),cart=state.carts.find(c=>AgentDomain.cart(c.nome)===target&&PhonesDomain.canSee(user,c.base)&&(!base||c.base===base));
       if(!cart)throw Object.assign(new Error('Carrinho fora da equipe autorizada.'),{code:'NOT_FOUND'});
-      const records=scoped.filter(r=>AgentDomain.cart(r.carrinho)===target);
-      if(input._action==='agent.cart.queue'){state.queued=records.filter(r=>!state.facts[r.id]).length;save(state);return {ok:true,queued:state.queued,config:state.config}}
-      return {ok:true,dossier:AgentDomain.investigateCart(records,state.facts,target,state.ncs,Object.values(state.alerts)),base:cart.base,ncWarning:'',lookbackDays:90,config:state.config};
+      const records=scoped.filter(r=>AgentDomain.cart(r.carrinho)===target),ncs=state.ncs.filter(n=>AgentDomain.cart(n.carrinho)===target),remaining=()=>Math.max(0,state.config.dailyLimit-(state.manualUsage||0));
+      if(input._action!=='agent.cart'){
+        state.manualRequests=state.manualRequests||{};const key=user.email+'|'+input.operationId;
+        let receipt=state.manualRequests[key];
+        if(!receipt&&input._action==='agent.cart.status')throw Object.assign(new Error('Solicitação não encontrada.'),{code:'NOT_FOUND'});
+        if(!receipt){
+          if(!ncs.length)throw Object.assign(new Error('Não há NC aberta.'),{code:'NO_OPEN_NC'});
+          if(!remaining())throw Object.assign(new Error('Limite diário atingido.'),{code:'DAILY_LIMIT'});
+          const record=records.find(r=>r.id===input.recordId);if(!record)throw Object.assign(new Error('Registro não encontrado.'),{code:'NOT_FOUND'});
+          if(!state.facts[record.id]){state.manualUsage=(state.manualUsage||0)+1;state.facts[record.id]={images:['sup','inf','elv'].map(slot=>({slot})),observations:Object.keys(record.ferramentas).map(tool=>({tool,state:record.ferramentas[tool].status==='ok'?'visible':'not_visible',confidence:.95,slots:['sup'],note:'Observação simulada para demonstração.'}))};}
+          receipt={operationId:input.operationId,cart:target,recordId:record.id,state:'complete'};state.manualRequests[key]=receipt;save(state);
+        }
+        return {ok:true,request:{...receipt,dailyRemaining:remaining()}};
+      }
+      const selected=ncs.length?AgentDomain.investigationCandidates(records,state.facts,ncs,Math.min(2,remaining())):[];
+      return {ok:true,dossier:AgentDomain.investigateCart(records,state.facts,target,ncs,Object.values(state.alerts)),analysisPlan:{mode:'manual',openNCCount:ncs.length,perClickLimit:2,dailyRemaining:remaining(),records:selected.map(record=>({recordId:record.id,sourceHash:record.sourceHash||record.id,ts:record.ts}))},base:cart.base,ncWarning:'',lookbackDays:90,config:state.config};
     }
     if(input._action==='agent.investigate'||input._action==='agent.queue'){
       const records=scoped.filter(r=>r.carrinho===AgentDomain.cart(input.cart));if(!records.length)throw Object.assign(new Error('Carrinho fora da equipe autorizada.'),{code:'FORBIDDEN'});
@@ -98,7 +113,7 @@
     }
     if(input._action==='agent.settings'){
       if(!user.central)throw Object.assign(new Error('Somente o gestor de demonstração altera os limites.'),{code:'FORBIDDEN'});
-      state.config.limits=AgentDomain.settings(input.limits);Object.assign(state.config,{enabled:input.enabled,visionEnabled:input.visionEnabled,visionReady:input.visionEnabled,dailyLimit:input.dailyLimit});save(state);return {ok:true,config:state.config};
+      state.config.limits=AgentDomain.settings(input.limits);Object.assign(state.config,{mode:'manual',enabled:false,visionEnabled:false,visionReady:true,dailyLimit:input.dailyLimit});save(state);return {ok:true,config:state.config};
     }
     throw Object.assign(new Error('Ação ainda não disponível nesta demonstração.'),{code:'DEMO_ACTION_UNAVAILABLE'});
   }

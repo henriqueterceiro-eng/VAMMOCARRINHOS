@@ -3,7 +3,8 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const ctx = vm.createContext({console});
 ctx.phonesHash_=value=>require('node:crypto').createHash('sha256').update(value).digest('hex');
-for (const name of ['PhonesDomain','AgentDomain','AgentStorage','AgentApi']) vm.runInContext(fs.readFileSync('backend/presence/'+name+'.gs','utf8'),ctx);
+for (const name of ['PhonesDomain','AgentDomain','AgentStorage','AgentManual','AgentApi']) vm.runInContext(fs.readFileSync('backend/presence/'+name+'.gs','utf8'),ctx);
+ctx.Utilities={formatDate:()=>new Date().toISOString().slice(0,10)};
 let count=0;const test=(name,fn)=>{fn();console.log('PASS',name);count++};
 const tool='Alicate de corte',date=new Date(Date.now()-3600000).toISOString();
 const r=(id,cart='MC 03',extra={})=>({id,carrinho:cart,base:cart.startsWith('MC')?'Mooca':'Osasco',tipo:'checkin',ts:date,ferramentas:{[tool]:{status:'ok'}},fotos:{sup:'a',inf:'b',elv:'c'},sourceHash:id,...extra});
@@ -41,7 +42,7 @@ ctx.agentStore_=()=>({all:()=>({})});ctx.agentConfig_=()=>({limits:ctx.AgentDoma
 ctx.agentPublicConfig_=()=>({enabled:false,visionReady:false});ctx.agentQueue_=records=>{assert.ok(records.every(r=>r.carrinho==='MC 03'));return records.length};
 test('a forged request cannot investigate another base or disclose its NCs and photos',()=>{const result=ctx.agentDispatch_({_action:'agent.cart',cart:'OC01',central:true});assert.equal(result.error.code,'NOT_FOUND');assert.equal(result.dossier,undefined)});
 test('the cart endpoint works without specifying a tool',()=>{const result=ctx.agentDispatch_({_action:'agent.cart',cart:'MC03'});assert.equal(result.ok,true);assert.equal(result.dossier.reports[0].tool,tool)});
-test('the cart queue includes only that cart records',()=>{const result=ctx.agentDispatch_({_action:'agent.cart.queue',cart:'MC03'});assert.equal(result.queued,2)});
+test('the legacy cart queue is blocked in manual mode',()=>{const result=ctx.agentDispatch_({_action:'agent.cart.queue',cart:'MC03'});assert.equal(result.error.code,'MANUAL_ONLY')});
 test('a catalogued cart with no history returns an honest empty investigation',()=>{const result=ctx.agentDispatch_({_action:'agent.cart',cart:'MC40'});assert.equal(result.ok,true);assert.equal(result.dossier.coverage.records,0)});
 test('NC read failure is explicit and never presented as no pendencies',()=>{ctx.agentOpenCartNCs_=()=>{throw new Error('outage')};const result=ctx.agentDispatch_({_action:'agent.cart',cart:'MC03'});assert.equal(result.ok,true);assert.ok(result.ncWarning)});
 console.log(count+' cart-specific investigation checks passed.');

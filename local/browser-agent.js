@@ -35,9 +35,9 @@ async (page) => {
   await page.evaluate(()=>window.__qaAgentMode('no_start'));await page.getByRole('button',{name:'Ver evidências',exact:true}).click();
   await page.waitForFunction(()=>document.querySelector('.agent-interval').textContent.includes('Sem evidência anterior'));
   check('missing earlier evidence is shown without an invented date',await page.locator('.agent-comparison .agent-evidence').first().textContent().then(t=>t.includes('Não há foto anterior')));
-  await page.evaluate(()=>window.__qaAgentMode('not_configured'));await page.getByRole('button',{name:'Solicitar análise das fotos',exact:true}).click();
-  await page.waitForFunction(()=>document.querySelector('#agent-message').textContent.includes('precisa ativar'));
-  check('a queued request does not claim the AI already analyzed photos',await page.locator('#agent-message').textContent().then(t=>t.includes('fila')&&t.includes('ativar')));
+  await page.getByRole('button',{name:'Abrir NCs deste carrinho',exact:true}).click();
+  await page.locator('#agent-cart-report').waitFor({state:'visible'});
+  check('opening NCs does not queue or request inference',!(await page.evaluate(()=>window.__qaAgentCalls())).some(action=>['agent.queue','agent.cart.queue','agent.cart.analyze'].includes(action)));
   await page.evaluate(()=>window.__qaAgentMode('normal'));
   await page.locator('#agent-base').selectOption('Mooca');
   check('team filtering hides another team alert',!(await page.locator('#agent-alerts').textContent()).includes('Osasco'));

@@ -7,7 +7,7 @@ async (page) => {
   await page.evaluate(()=>VammoAgent.investigateCart('MC 01'));
   const report=page.locator('#agent-cart-report'),gallery=report.locator('.agent-cart-photos');
   await gallery.waitFor({state:'visible'});
-  check('the photo gallery works without an API key or activated monitoring',await page.locator('#agent-health').textContent().then(t=>t.includes('aguardando ativação'))&&await page.locator('#agent-vision-status').textContent().then(t=>t.includes('aguardando configuração')));
+  check('the photo gallery works without an API key or activated monitoring',await page.locator('#agent-health').textContent().then(t=>t.includes('Agente por solicitação'))&&await page.locator('#agent-vision-status').textContent().then(t=>t.includes('aguardando configuração')));
   check('the AI analysis counter is distinct from available photo records',(await report.textContent()).includes('Análises da IA concluídas: 0 de 9')&&(await gallery.textContent()).includes('8 de 9 registros com fotos vinculadas'));
   check('the latest six records appear before the older gallery',await gallery.locator(':scope > .agent-gallery-grid .agent-gallery-card').count()===6&&await gallery.locator('.agent-gallery-card').count()===8);
   const first=gallery.locator('img').first();await first.scrollIntoViewIfNeeded();

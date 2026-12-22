@@ -55,9 +55,9 @@ function agentStore_() {
 function agentConfig_() {
   var properties = P_(), raw = properties.getProperty('AGENT_ALERT_SETTINGS');
   var limits = AgentDomain.settings(raw ? JSON.parse(raw) : {});
-  return { enabled: properties.getProperty('AGENT_ENABLED') === 'true', visionEnabled: properties.getProperty('AGENT_VISION_ENABLED') === 'true',
+  return { mode:'manual', enabled:false, visionEnabled:false,
     keyReady: !!properties.getProperty('OPENAI_API_KEY'), model: properties.getProperty('AGENT_OPENAI_MODEL') || 'gpt-6.3-astra',
-    dailyLimit: Math.max(1, Math.min(500, Number(properties.getProperty('AGENT_DAILY_LIMIT')) || 40)),
+    dailyLimit: Math.max(1, Math.min(100, Number(properties.getProperty('AGENT_MANUAL_DAILY_LIMIT')) || 10)),
     lookbackDays: Math.max(7, Math.min(365, Number(properties.getProperty('AGENT_LOOKBACK_DAYS')) || 90)), limits: limits };
 }
 function agentPhotoId_(url) {

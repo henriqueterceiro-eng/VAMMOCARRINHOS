@@ -67,7 +67,7 @@ Para o agente, instalar também `browser-agent-setup.js` antes do login e execut
 
 O modelo foi construído a partir da foto fornecida: estrutura azul, duas gavetas claras, prateleiras e rodízios. Ele é ilustrativo; a análise das ferramentas usa as fotos reais publicadas. O bundle Three.js foi preparado com esbuild 0.28.2; a fonte temporária fica ignorada em `local/three-build/`.
 
-O funcionamento e a ativação do agente estão descritos em `backend/presence/AGENTE.md`. A análise visual precisa de `OPENAI_API_KEY` no servidor e da ativação pela gestão central. Os testes usam respostas simuladas e não comprovam precisão visual em fotos reais da oficina.
+O agente funciona somente por solicitação: **Pendências → Investigar NC → Acionar IA para as NCs**. Cada clique analisa até dois registros do carrinho, com dez tentativas diárias como limite inicial da operação. A prévia não chama a OpenAI; consultar um pedido pendente não repete inferência. Não há monitoramento periódico. Configuração e limites: `backend/presence/AGENTE.md`. Validação: `node local/agent-manual.test.cjs`, `node local/agent-activation.test.cjs`, `node local/agent-worker.test.cjs` e `local/browser-agent-manual.js` após os setups de navegador. Os testes simulam o provedor e não comprovam precisão visual real.
 
 ## Publicação e atualização
 

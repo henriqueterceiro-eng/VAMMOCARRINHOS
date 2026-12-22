@@ -1,9 +1,11 @@
 (function () {
   const $ = id => document.getElementById(id);
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const state = { data: null, report: null, dossier: null, investigation: 0, pendingCart: null, loading: null, generation: 0, busy: false, authRendered: false };
+  const state = { data: null, report: null, dossier: null, investigation: 0, pendingCart: null, loading: null, generation: 0, busy: false, pending: new Map(), authRendered: false };
   const api = (action, payload) => VammoPhones.request('agent.' + action, payload);
   const labels = { critical: 'Prioridade alta', warning: 'Conferir', info: 'Informação', open: 'Novo', in_review: 'Em conferência', checked: 'Conferido' };
+  function savePending() {try{sessionStorage.setItem('vammo_agent_pending',JSON.stringify({actor:state.data?.actor.email,entries:[...state.pending]}));}catch(_){} }
+  function restorePending() {if(state.pending.size)return;try{const saved=JSON.parse(sessionStorage.getItem('vammo_agent_pending')||'null');if(saved?.actor===state.data.actor.email&&Array.isArray(saved.entries))saved.entries.slice(0,100).forEach(([key,item])=>{if(typeof key==='string'&&typeof item?.operationId==='string'&&typeof item.cart==='string'&&typeof item.recordId==='string'&&typeof item.sourceHash==='string')state.pending.set(key,item)});}catch(_){} }
   function date(value) { return value ? new Date(value).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'Sem evidência anterior'; }
   function message(text, type = 'info') { $('agent-message').textContent = text; $('agent-message').hidden = !text; $('agent-message').dataset.state = type; }
   function auth() {
@@ -21,16 +23,16 @@
         const data = await api('list', { base });
         if (generation !== state.generation) return;
         if (!data.actor || !Array.isArray(data.alerts) || !Array.isArray(data.catalog) || !data.config || !data.coverage) throw new Error('O servidor ainda precisa receber a central de alertas.');
-        state.data = data; $('agent-auth').hidden = true; $('agent-content').hidden = false;
+        state.data = data; restorePending();$('agent-auth').hidden = true; $('agent-content').hidden = false;
         const select = $('agent-base'), previous = select.value;
         const choices = data.actor.central ? [''].concat(data.bases) : data.bases;
         select.innerHTML = choices.map(base => '<option value="' + esc(base) + '">' + esc(base || 'Todas as equipes') + '</option>').join('');
         select.value = isSupervisor() ? _SUPERVISOR_BASE : choices.includes(previous) ? previous : choices[0]; select.disabled = isSupervisor() || choices.length === 1;
         render(); renderCatalog(); renderSettings();
-        const config = data.config, run = config.lastRun;
-        $('agent-health').innerHTML = '<span class="agent-health-dot ' + (config.enabled ? 'active' : '') + '"></span><div><strong>' + (config.enabled ? 'Monitoramento programado' : 'Monitoramento aguardando ativação') + '</strong><p>' + (run ? 'Última execução: ' + esc(date(run.at)) + (run.phones !== 'ok' || run.vision === 'unavailable' ? ' · Há consultas pendentes de recuperação.' : '') : 'Ainda não há execução confirmada do agente.') + '</p></div>';
-        $('agent-coverage').textContent = data.coverage.analyzed + ' de ' + data.coverage.records + ' registros analisados no período de ' + config.lookbackDays + ' dias · ' + data.coverage.queued + ' na fila · ' + data.coverage.failed + ' com falha.';
-        $('agent-vision-status').textContent = config.visionReady ? 'Análise visual configurada · até ' + config.dailyLimit + ' registros por dia.' : 'Análise visual aguardando configuração. Os avisos de celulares e as declarações do checklist ficam separados das conclusões visuais.';
+        const config = data.config;
+        $('agent-health').innerHTML = '<span class="agent-health-dot"></span><div><strong>Agente por solicitação</strong><p>A IA é acionada pelo botão nas NCs do carrinho. Não há monitoramento automático.</p></div>';
+        $('agent-coverage').textContent = data.coverage.analyzed + ' de ' + data.coverage.records + ' registros analisados no período de ' + config.lookbackDays + ' dias · ' + data.coverage.failed + ' com falha.';
+        $('agent-vision-status').textContent = config.visionReady ? 'IA disponível por solicitação · até ' + (config.perClickLimit || 2) + ' registros por acionamento · limite diário da operação: ' + config.dailyLimit + '.' : 'Análise visual aguardando configuração. Consultar fotos e histórico não aciona a IA.';
         if (data.sourceError || data.sourceWarnings) message(data.sourceError || 'Há registros com dados incompletos ou horários inconsistentes. Eles não serão tratados como evidência visual confirmada.', 'warning');
       } catch (error) { if (generation !== state.generation) return; if (error.code === 'AUTH_REQUIRED') auth(); else message((state.data ? 'Não foi possível atualizar. Exibindo a última consulta. ' : '') + error.message, 'error'); }
       finally { if (generation === state.generation) { state.loading = null; $('agent-refresh').disabled = false; } }
@@ -47,7 +49,7 @@
     const visible = scoped.filter(alert => (!category || alert.category === category) && (status === 'all' || status === 'cleared' ? status === 'all' || !alert.active : alert.active && (status === 'active' ? alert.reviewStatus !== 'checked' : alert.reviewStatus === status)) && (!query || [alert.title, alert.entityId, alert.tool, alert.detail, alert.base].join(' ').toLowerCase().includes(query)));
     const rank = { critical: 0, warning: 1, info: 2 };
     visible.sort((a, b) => rank[a.severity] - rank[b.severity] || Date.parse(b.lastSeen) - Date.parse(a.lastSeen));
-    $('agent-alerts').innerHTML = visible.map(alert => '<article class="agent-alert ' + esc(alert.severity) + '"><div class="agent-alert-symbol" aria-hidden="true">' + (alert.category === 'phones' ? '▯' : '!') + '</div><div class="agent-alert-body"><div class="agent-alert-meta"><span>' + esc(alert.base || 'Equipe não definida') + ' · ' + esc(alert.entityId) + '</span><span class="agent-tag ' + esc(alert.severity) + '">' + esc(labels[alert.severity]) + '</span><span>' + (alert.active ? esc(labels[alert.reviewStatus]) : 'Sinal não persiste') + '</span></div><h2>' + esc(alert.title) + '</h2><p>' + esc(alert.detail) + '</p><p class="agent-next-step">' + esc(alert.action) + '</p><small>Primeiro aviso: ' + esc(date(alert.firstSeen)) + ' · Conferido pelo agente: ' + esc(date(alert.lastSeen)) + '</small>' + (alert.note ? '<p class="agent-review-note">Conferência de ' + esc(alert.actorEmail) + ': ' + esc(alert.note) + '</p>' : '') + '</div><div class="agent-alert-actions">' + (alert.tool ? '<button type="button" class="btn-primary" data-agent="investigate" data-id="' + esc(alert.id) + '">Ver investigação</button>' : alert.category === 'phones' ? '<button type="button" data-agent="phones" data-id="' + esc(alert.entityId) + '">Ver celular</button>' : '') + '<button type="button" data-agent="review" data-id="' + esc(alert.id) + '">Registrar conferência</button></div></article>').join('') || '<div class="agent-empty"><span aria-hidden="true">✓</span><h2>Nenhum alerta neste filtro</h2><p>' + (state.data.config.enabled ? 'Confira a cobertura e o horário da última execução do agente.' : 'O monitoramento ainda precisa ser ativado pela gestão central.') + '</p></div>';
+    $('agent-alerts').innerHTML = visible.map(alert => '<article class="agent-alert ' + esc(alert.severity) + '"><div class="agent-alert-symbol" aria-hidden="true">' + (alert.category === 'phones' ? '▯' : '!') + '</div><div class="agent-alert-body"><div class="agent-alert-meta"><span>' + esc(alert.base || 'Equipe não definida') + ' · ' + esc(alert.entityId) + '</span><span class="agent-tag ' + esc(alert.severity) + '">' + esc(labels[alert.severity]) + '</span><span>' + (alert.active ? esc(labels[alert.reviewStatus]) : 'Sinal não persiste') + '</span></div><h2>' + esc(alert.title) + '</h2><p>' + esc(alert.detail) + '</p><p class="agent-next-step">' + esc(alert.action) + '</p><small>Primeiro aviso: ' + esc(date(alert.firstSeen)) + ' · Conferido pelo agente: ' + esc(date(alert.lastSeen)) + '</small>' + (alert.note ? '<p class="agent-review-note">Conferência de ' + esc(alert.actorEmail) + ': ' + esc(alert.note) + '</p>' : '') + '</div><div class="agent-alert-actions">' + (alert.tool ? '<button type="button" class="btn-primary" data-agent="investigate" data-id="' + esc(alert.id) + '">Ver investigação</button>' : alert.category === 'phones' ? '<button type="button" data-agent="phones" data-id="' + esc(alert.entityId) + '">Ver celular</button>' : '') + '<button type="button" data-agent="review" data-id="' + esc(alert.id) + '">Registrar conferência</button></div></article>').join('') || '<div class="agent-empty"><span aria-hidden="true">✓</span><h2>Nenhum alerta neste filtro</h2><p>' + 'As conferências são feitas por solicitação. Abra as NCs do carrinho para investigar.' + '</p></div>';
   }
   function renderCatalog() {
     const select = $('agent-cart'), previous = select.value, base = $('agent-base').value;
@@ -83,10 +85,10 @@
     const { report, coverage } = state.report, interval = report.interval;
     const before = report.timeline.find(event => event.recordId === interval?.lastVisibleRecordId), after = report.timeline.find(event => event.recordId === interval?.firstSignalRecordId);
     $('agent-report').hidden = false;
-    $('agent-report').innerHTML = '<div class="agent-report-heading"><div><span class="agent-eyebrow">Investigação assistida</span><h2>' + esc(report.tool) + ' <span>· ' + esc(report.cart) + '</span></h2></div><button type="button" data-agent="queue">Solicitar análise das fotos</button></div><div class="agent-interval"><span>' + (report.status === 'possible_interval' ? 'Janela provável para investigar' : report.status === 'seen_again' ? 'A ferramenta voltou a aparecer' : 'Evidência ainda incompleta') + '</span><strong>' + (interval ? esc(date(interval.from)) + ' <span>→</span> ' + esc(date(interval.to)) : 'Sem intervalo definido') + '</strong><p>' + esc(report.explanation) + '</p></div><p class="agent-coverage">' + coverage.analyzed + ' de ' + coverage.records + ' registros com análise visual. Horários dos registros; não são horários determinados pela IA.</p><div class="agent-comparison">' + evidence(before, 'Última presença visual identificável') + evidence(after, interval?.signal === 'declared_missing' ? 'Primeira ausência declarada no checklist' : 'Primeiro sinal posterior na foto') + '</div><details class="agent-timeline" open><summary>Linha do tempo e lacunas</summary><ol>' + report.timeline.map(event => '<li><time>' + esc(date(event.ts)) + '</time><div><strong>' + (event.tipo === 'checkin' ? 'Retirada' : 'Devolução') + ' · ' + esc(event.visual === 'visible' ? 'Visível na foto' : event.visual === 'not_visible' ? 'Não visível na área fotografada' : 'Visual inconclusivo') + '</strong><p>Checklist: ' + esc({ missing: 'falta declarada', ok: 'marcado como OK', damaged: 'danificado', unknown: 'sem informação' }[event.declared]) + ' · Registro por ' + esc(event.mechanic || 'Não informado') + '</p><p>' + esc(event.note || (event.analyzed ? 'Sem evidência visual suficiente.' : 'Fotos ainda não analisadas ou indisponíveis.')) + '</p></div></li>').join('') + '</ol></details>';
+    $('agent-report').innerHTML = '<div class="agent-report-heading"><div><span class="agent-eyebrow">Investigação assistida</span><h2>' + esc(report.tool) + ' <span>· ' + esc(report.cart) + '</span></h2></div><button type="button" data-agent="queue">Abrir NCs deste carrinho</button></div><div class="agent-interval"><span>' + (report.status === 'possible_interval' ? 'Janela provável para investigar' : report.status === 'seen_again' ? 'A ferramenta voltou a aparecer' : 'Evidência ainda incompleta') + '</span><strong>' + (interval ? esc(date(interval.from)) + ' <span>→</span> ' + esc(date(interval.to)) : 'Sem intervalo definido') + '</strong><p>' + esc(report.explanation) + '</p></div><p class="agent-coverage">' + coverage.analyzed + ' de ' + coverage.records + ' registros com análise visual. Horários dos registros; não são horários determinados pela IA.</p><div class="agent-comparison">' + evidence(before, 'Última presença visual identificável') + evidence(after, interval?.signal === 'declared_missing' ? 'Primeira ausência declarada no checklist' : 'Primeiro sinal posterior na foto') + '</div><details class="agent-timeline" open><summary>Linha do tempo e lacunas</summary><ol>' + report.timeline.map(event => '<li><time>' + esc(date(event.ts)) + '</time><div><strong>' + (event.tipo === 'checkin' ? 'Retirada' : 'Devolução') + ' · ' + esc(event.visual === 'visible' ? 'Visível na foto' : event.visual === 'not_visible' ? 'Não visível na área fotografada' : 'Visual inconclusivo') + '</strong><p>Checklist: ' + esc({ missing: 'falta declarada', ok: 'marcado como OK', damaged: 'danificado', unknown: 'sem informação' }[event.declared]) + ' · Registro por ' + esc(event.mechanic || 'Não informado') + '</p><p>' + esc(event.note || (event.analyzed ? 'Sem evidência visual suficiente.' : 'Fotos ainda não analisadas ou indisponíveis.')) + '</p></div></li>').join('') + '</ol></details>';
   }
-  async function scan() { if (state.busy) return; state.busy = true; try { message('Conferindo os cadastros e a comunicação dos celulares…'); await api('scan'); await refresh(); message('Celulares conferidos. As análises de fotos seguem a fila e o limite configurado.', 'success'); } catch (error) { message(error.message, 'error'); } finally { state.busy = false; } }
-  async function queue() { if (!state.report || state.busy) return; state.busy = true; try { const result = await api('queue', { cart: state.report.report.cart, tool: state.report.report.tool }); await refresh(); message(result.queued + ' registro(s) adicionado(s) à fila. ' + (result.config.visionReady && result.config.enabled ? 'O agente analisará as fotos nas próximas execuções.' : 'A gestão central precisa ativar a análise visual para processar a fila.'), 'info'); } catch (error) { message(error.message, 'error'); } finally { state.busy = false; } }
+  async function scan() { if (state.busy) return; state.busy = true; try { message('Conferindo os cadastros e a comunicação dos celulares…'); await api('scan'); await refresh(); message('Celulares conferidos. A IA só é acionada pelo botão das NCs.', 'success'); } catch (error) { message(error.message, 'error'); } finally { state.busy = false; } }
+  async function queue() { if (state.report && !state.busy) return investigateCart(state.report.report.cart); }
   function review(id) {
     const alert = state.data.alerts.find(item => item.id === id); if (!alert) return;
     $('agent-dialog-content').innerHTML = '<div class="phone-dialog-heading"><h2 id="agent-dialog-title">Registrar conferência</h2><button type="button" data-agent="close" aria-label="Fechar conferência">×</button></div><p>' + esc(alert.title) + '</p><form id="agent-review-form"><label>Situação<select id="agent-review-status"><option value="in_review">Estou conferindo</option><option value="checked">Conferência realizada</option></select></label><label>O que foi conferido?<textarea id="agent-review-note" required minlength="3" maxlength="1000" placeholder="Ex.: aparelho localizado no armário e colocado para carregar"></textarea></label><p id="agent-review-error" role="status"></p><button class="btn-primary" type="submit">Salvar conferência</button></form>';
@@ -101,14 +103,14 @@
     $('agent-settings').hidden = !state.data.actor.central;
     if (!state.data.actor.central || $('agent-settings').open && $('agent-settings-form').contains(document.activeElement)) return;
     const cfg = state.data.config;
-    $('agent-enabled').checked = cfg.enabled; $('agent-vision-enabled').checked = cfg.visionEnabled;
+
     const fields = { batteryLow: 'Bateria baixa (%)', batteryCritical: 'Bateria crítica (%)', batteryFreshHours: 'Bateria recente (horas)', offlineHours: 'Avisar sem comunicação (horas)', inactiveDays: 'Inatividade prolongada (dias)', longInactiveDays: 'Prioridade alta após (dias)', photoWaitHours: 'Aguardar publicação de fotos (horas)' };
     $('agent-limit-fields').innerHTML = Object.keys(fields).map(key => '<label>' + fields[key] + '<input type="number" min="1" step="1" required data-limit="' + key + '" value="' + cfg.limits[key] + '"></label>').join('');
     $('agent-daily-limit').value = cfg.dailyLimit;
   }
   async function saveSettings(event) {
     event.preventDefault(); if (state.busy) return; state.busy = true;
-    try { const limits = {}; document.querySelectorAll('[data-limit]').forEach(input => { limits[input.dataset.limit] = Number(input.value); }); await api('settings', { limits, dailyLimit: Number($('agent-daily-limit').value), enabled: $('agent-enabled').checked, visionEnabled: $('agent-vision-enabled').checked }); await refresh(); message('Monitoramento e limites atualizados.', 'success'); } catch (error) { message(error.message, 'error'); } finally { state.busy = false; }
+    try { const limits = {}; document.querySelectorAll('[data-limit]').forEach(input => { limits[input.dataset.limit] = Number(input.value); }); await api('settings', { limits, dailyLimit: Number($('agent-daily-limit').value) }); await refresh(); message('Limites atualizados. A IA continua sendo acionada somente por botão.', 'success'); } catch (error) { message(error.message, 'error'); } finally { state.busy = false; }
   }
   function renderCartReport() {
     const { dossier, base, ncWarning, lookbackDays } = state.dossier;
@@ -122,7 +124,7 @@
       const hasPhotos=Object.values(issue.evidence?.photos||{}).some(value=>typeof value==='string'&&value.trim());
       return hasPhotos?issueCard(issue,index):'<article class="agent-cart-issue"><h3>'+esc(issue.title)+'</h3><strong>'+esc(date(issue.evidence?.ts))+'</strong><p>'+esc(issue.detail)+'</p><p>Sem arquivos de foto vinculados a este registro.</p></article>';
     }).join('')+'</div></details>':'';
-    $('agent-cart-report').innerHTML = '<div class="agent-report-heading"><div><h2>Investigação do '+esc(dossier.cart)+'</h2><p>'+esc(base)+' · '+dossier.issues.length+' ponto(s) para conferir</p></div><button type="button" data-agent="cart-queue">Analisar fotos deste carrinho</button></div>'+(ncWarning?'<p class="agent-cart-warning" role="status">'+esc(ncWarning)+'</p>':'')+'<p>Histórico deste carrinho nos últimos '+lookbackDays+' dias. Análises da IA concluídas: '+coverage.analyzed+' de '+coverage.records+' registros.</p>'+photoGallery+'<h3>Pendências para conferir</h3><div class="agent-cart-issues">'+dossier.issues.map((issue,index)=>issue.code==='photo_missing'?'':issueCard(issue,index)).join('')+'</div>'+missingHistory+(!dossier.issues.length?'<p>'+(ncWarning?'A consulta incompleta não permite concluir se há pendências.':'Nenhuma pendência encontrada nas fontes consultadas. A ausência de alerta não confirma que todas as ferramentas estejam presentes.')+'</p>':'')+(!coverage.records?'<p>Sem histórico no período. As pendências cadastradas continuam visíveis; não há evidências para estimar uma data.</p>':'');
+    $('agent-cart-report').innerHTML = '<div class="agent-report-heading"><div><h2>Investigação do '+esc(dossier.cart)+'</h2><p>'+esc(base)+' · '+dossier.issues.length+' ponto(s) para conferir</p></div><button type="button" data-agent="cart-analyze" '+(state.busy||!state.dossier.analysisPlan?.records?.length||!state.dossier.config.keyReady?'disabled':'')+'>Acionar IA para as NCs</button></div>'+(ncWarning?'<p class="agent-cart-warning" role="status">'+esc(ncWarning)+'</p>':'')+'<p>Histórico deste carrinho nos últimos '+lookbackDays+' dias. Análises da IA concluídas: '+coverage.analyzed+' de '+coverage.records+' registros.</p>'+manualPlanText()+photoGallery+'<h3>Pendências para conferir</h3><div class="agent-cart-issues">'+dossier.issues.map((issue,index)=>issue.code==='photo_missing'?'':issueCard(issue,index)).join('')+'</div>'+missingHistory+(!dossier.issues.length?'<p>'+(ncWarning?'A consulta incompleta não permite concluir se há pendências.':'Nenhuma pendência encontrada nas fontes consultadas. A ausência de alerta não confirma que todas as ferramentas estejam presentes.')+'</p>':'')+(!coverage.records?'<p>Sem histórico no período. As pendências cadastradas continuam visíveis; não há evidências para estimar uma data.</p>':'');
   }
   function cartEvidence(index, scroll = true) {
     const data = state.dossier, issue = data?.dossier.issues[Number(index)], report = data?.dossier.reports.find(r => r.tool === issue?.tool);
@@ -149,10 +151,59 @@
       message(''); $('agent-cart-report').focus({ preventScroll: true }); $('agent-cart-report').scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (error) { if (generation === state.generation && investigation === state.investigation) message(error.message, 'error'); }
   }
-  async function queueCart() {
-    const cart = state.dossier?.dossier.cart; if (!cart || state.busy) return; state.busy = true;
-    try { const result = await api('cart.queue', { cart }); message(result.queued + ' registro(s) deste carrinho adicionado(s) à fila. ' + (result.config.visionReady && result.config.enabled ? 'A análise respeita o limite diário configurado.' : 'A análise visual ainda precisa ser ativada pela gestão central.'), 'info'); }
-    catch (error) { message(error.message, 'error'); } finally { state.busy = false; }
+  function manualPlanText() {
+    const plan=state.dossier.analysisPlan,config=state.dossier.config;
+    if(!plan)return '<p>Atualize o app para consultar o plano de investigação manual.</p>';
+    const text=!plan.openNCCount?'Não há NC aberta para acionar a IA neste carrinho.':!config.keyReady?'Cadastre a chave da OpenAI no servidor para acionar a IA.':!plan.dailyRemaining?'O limite diário foi atingido. Consultar as fotos continua disponível.':!plan.records.length?'Os registros elegíveis já foram analisados ou estão sem fotos disponíveis.':'Ao clicar, você autoriza até '+plan.records.length+' análise(s) de registros deste carrinho, com cobrança na API da OpenAI. Restam '+plan.dailyRemaining+' análises no limite diário da operação.';
+    const pending=[...state.pending.values()].some(item=>item.cart===state.dossier.dossier.cart);
+    const unconfirmed=[...state.pending.values()].some(item=>item.cart===state.dossier.dossier.cart&&item.unconfirmed);
+    return '<p class="agent-cart-warning">'+esc(text)+' Nenhuma análise começa ao abrir esta tela.</p>'+(pending?'<button type="button" data-agent="cart-status">Consultar análise pendente</button>':'')+(unconfirmed?'<p>A análise anterior ficou sem confirmação. Uma nova tentativa pode gerar outro consumo na OpenAI.</p><button type="button" data-agent="cart-retry">Autorizar nova tentativa</button>':'');
+  }
+  function currentInvestigation(cart,generation,investigation) { return generation===state.generation&&investigation===state.investigation&&state.dossier?.dossier.cart===cart&&document.querySelector('#panel-agente.active')&&VammoPhones.credential(); }
+  async function analyzeCart() {
+    const data=state.dossier,cart=data?.dossier.cart,plan=data?.analysisPlan;
+    if(!cart||state.busy||!plan?.records?.length)return;
+    const generation=state.generation,investigation=state.investigation;
+    state.busy=true;renderCartReport();let completed=0;
+    try {
+      for(const record of plan.records.slice(0,2)) {
+        if(!currentInvestigation(cart,generation,investigation))break;
+        const key=cart+'|'+record.recordId+'|'+record.sourceHash;
+        let pending=state.pending.get(key);
+        const alreadyPending=!!pending;
+        if(!pending){pending={cart,...record,operationId:crypto.randomUUID?.()||'agent-'+Date.now().toString(36)+'-'+Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')};state.pending.set(key,pending);savePending()}
+        message('Analisando '+(completed+1)+' de '+Math.min(plan.records.length,2)+' registros do '+cart+'…');
+        let result;
+        try {result=await api(alreadyPending?'cart.status':'cart.analyze',pending);}
+        catch(error){if(alreadyPending&&error.code==='NOT_FOUND')result=await api('cart.analyze',pending);else throw error;}
+        if(!currentInvestigation(cart,generation,investigation))return;
+        state.dossier.analysisPlan.dailyRemaining=result.request.dailyRemaining;
+        if(result.request.state==='processing'||result.request.state==='unconfirmed'){
+          pending.unconfirmed=result.request.state==='unconfirmed';savePending();
+          message('A solicitação ainda não foi confirmada. Use Consultar análise pendente; isso não envia outra análise à IA.','info');return;
+        }
+        state.pending.delete(key);savePending();
+        if(result.request.state!=='complete')throw new Error(result.request.message||'A análise não foi concluída. Confira o resultado antes de solicitar novamente.');
+        completed++;
+      }
+      if(currentInvestigation(cart,generation,investigation)){await investigateCart(cart);if(generation===state.generation&&state.dossier?.dossier.cart===cart)message(completed+' registro(s) analisado(s). Confira as evidências e as lacunas antes de concluir a investigação.','success')}
+    } catch(error) { if(currentInvestigation(cart,generation,investigation)){await investigateCart(cart);const pending=[...state.pending.values()].some(item=>item.cart===cart);if(generation===state.generation&&state.dossier?.dossier.cart===cart)message(error.message+(pending?' Use Consultar análise pendente antes de repetir a solicitação.':''),'error');} }
+    finally { if(generation===state.generation){state.busy=false;if(state.dossier)renderCartReport();} }
+  }
+  async function refreshAnalysis() {
+    if(state.busy||!state.dossier)return;
+    const cart=state.dossier.dossier.cart,generation=state.generation,investigation=state.investigation;state.busy=true;
+    try {
+      let waiting=false,failed='';
+      for(const [key,pending] of [...state.pending]) {
+        if(pending.cart!==cart)continue;
+        const result=await api('cart.status',pending);
+        if(!currentInvestigation(cart,generation,investigation))return;
+        if(['complete','failed'].includes(result.request.state)){state.pending.delete(key);if(result.request.state==='failed')failed=result.request.message}else {waiting=true;pending.unconfirmed=result.request.state==='unconfirmed';}savePending();
+      }
+      if(currentInvestigation(cart,generation,investigation)){await investigateCart(cart);if(generation===state.generation&&state.dossier?.dossier.cart===cart)message(failed||(waiting?'A solicitação segue sem confirmação. Nenhuma nova análise foi enviada.':'Resultado atualizado. Continuar a investigação exige acionar o botão novamente.'),failed?'error':'info')}
+    } catch(error) { if(currentInvestigation(cart,generation,investigation))message(error.message,'error'); }
+    finally {if(generation===state.generation){state.busy=false;if(state.dossier)renderCartReport()}}
   }
   document.addEventListener('click', event => {
     const button = event.target.closest('[data-agent]'); if (!button || button.disabled) return;
@@ -162,10 +213,12 @@
     if (action === 'phones') { showPanel('frota'); VammoPhones.refresh().then(() => { $('phones-search').value = id; VammoPhones.render(); }); }
     if (action === 'queue') queue();
     if (action === 'cart-evidence') cartEvidence(id);
-    if (action === 'cart-queue') queueCart();
+    if (action === 'cart-analyze') analyzeCart();
+    if (action === 'cart-status') refreshAnalysis();
+    if (action === 'cart-retry' && !state.busy) {const cart=state.dossier?.dossier.cart;for(const [key,item] of state.pending)if(item.cart===cart&&item.unconfirmed)state.pending.delete(key);savePending();analyzeCart();}
     if (action === 'close' && !state.busy) $('agent-dialog').close();
   });
   document.addEventListener('error',event=>{const img=event.target;if(img?.matches?.('img[data-agent-photo]')){img.hidden=true;const fallback=img.parentElement.querySelector('.agent-photo-failure');if(fallback)fallback.hidden=false;}},true);
-  document.addEventListener('vammo:logout', () => { state.generation++; state.investigation++; state.data = null; state.report = null; state.dossier = null; state.pendingCart = null; state.busy = false; state.loading = null; state.authRendered = false; $('agent-content').hidden = true; $('agent-auth').hidden = false; $('agent-alerts').replaceChildren(); $('agent-report').replaceChildren(); $('agent-report').hidden = true; $('agent-cart-report').hidden = true; if ($('agent-dialog').open) $('agent-dialog').close(); });
+  document.addEventListener('vammo:logout', () => { state.generation++; state.investigation++; state.data = null; state.report = null; state.dossier = null; state.pendingCart = null; state.pending.clear();try{sessionStorage.removeItem('vammo_agent_pending');}catch(_){} state.busy = false; state.loading = null; state.authRendered = false; $('agent-content').hidden = true; $('agent-auth').hidden = false; $('agent-alerts').replaceChildren(); $('agent-report').replaceChildren(); $('agent-report').hidden = true; $('agent-cart-report').hidden = true; if ($('agent-dialog').open) $('agent-dialog').close(); });
   window.VammoAgent = { refresh, render, scan, investigate, investigateCart, renderTools, changeBase() { state.investigation++; state.dossier = null; state.report = null; $('agent-report').hidden = true; $('agent-cart-report').hidden = true; render(); renderCatalog(); }, saveSettings };
 })();

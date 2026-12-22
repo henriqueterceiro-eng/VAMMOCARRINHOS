@@ -32,7 +32,7 @@
     if (!token) { const error = new Error('Confirme sua conta Google para acessar os dados da equipe.'); error.code = 'AUTH_REQUIRED'; throw error; }
     if (getConfig().presenceUrl !== DEFAULT_PRESENCE_URL) { const error = new Error('O servidor de celulares difere da integração oficial. Restaure a configuração do app antes de continuar.'); error.code = 'UNTRUSTED_SERVER'; throw error; }
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 45000);
+    const timer = setTimeout(() => controller.abort(), action === 'agent.cart.analyze' ? 180000 : 45000);
     try {
       const response = await fetch(getConfig().presenceUrl, {
         method: 'POST', credentials: 'omit', redirect: 'follow',

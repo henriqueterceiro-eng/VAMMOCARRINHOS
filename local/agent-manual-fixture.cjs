@@ -1,0 +1,21 @@
+const fs=require('node:fs'),vm=require('node:vm'),crypto=require('node:crypto');
+const clone=value=>value==null?value:JSON.parse(JSON.stringify(value));
+module.exports=function fixture(){
+  const ctx=vm.createContext({console}),props=new Map([['OPENAI_API_KEY','fixture-secret-not-real']]),tables=new Map(),calls=[];let locked=false;
+  for(const name of ['PhonesDomain','AgentDomain','AgentStorage','AgentVision','AgentManual','AgentApi'])vm.runInContext(fs.readFileSync('backend/presence/'+name+'.gs','utf8'),ctx);
+  const records=Array.from({length:14},(_,i)=>({id:'record-'+i,sourceHash:'source-'+i,base:'Mooca',carrinho:'MC 01',ts:new Date(Date.now()-(14-i)*3600000).toISOString(),tipo:i%2?'checkout':'checkin',ferramentas:{Alicate:{status:'ok'}},fotos:{sup:'https://drive.google.com/uc?id=abcdefghijklmnopqrstuvwxy'}}));
+  const ncs=[{carrinho:'MC 01',ferramenta:'Alicate',motivo:'faltando',recId:'record-7',ts:records[7].ts}];
+  const actor={sub:'qa-actor',email:'gestor@example.invalid',central:false,bases:['Mooca']};
+  ctx.P_=()=>({getProperty:name=>props.get(name),setProperty:(name,value)=>props.set(name,value),deleteProperty:name=>props.delete(name)});
+  ctx.Utilities={getUuid:()=>crypto.randomUUID(),formatDate:()=>new Date().toISOString().slice(0,10)};
+  ctx.phonesHash_=value=>crypto.createHash('sha256').update(value).digest('hex');
+  ctx.phonesActor_=()=>actor;ctx.agentSource_=()=>({records,cartBases:{'MC 01':'Mooca','OC 01':'Osasco'},lookbackDays:90,malformed:0,timestampConflicts:0});ctx.agentOpenCartNCs_=()=>clone(ncs);
+  ctx.agentWithLock_=work=>{if(locked)throw new Error('lock reentry');locked=true;try{return work()}finally{locked=false}};
+  ctx.agentStore_=()=>({all:name=>Object.fromEntries([...(tables.get(name)||new Map())].map(([key,value])=>[key,clone(value)])),get:(name,key)=>clone(tables.get(name)?.get(key)),put:(name,key,value)=>{if(!tables.has(name))tables.set(name,new Map());tables.get(name).set(key,clone(value))}});
+  ctx.UrlFetchApp={fetch:()=>({getResponseCode:()=>200,getContentText:()=>JSON.stringify({id:'gpt-6.3-astra'})})};
+  ctx.agentAnalyze_=(record,reference)=>{if(locked)throw new Error('the shared lock must be released before inference');calls.push({record:record.id,reference:reference?.id||null});return {observations:[{tool:'Alicate',state:'uncertain',confidence:0,slots:[],note:'Synthetic evidence.'}],images:[{slot:'sup'}]}};
+  ctx.ScriptApp={getProjectTriggers:()=>[],deleteTrigger:()=>{},newTrigger:()=>{throw new Error('No automatic triggers may be created')}};
+  const api=request=>ctx.agentDispatch_({credential:'fake-test-token',...request});
+  const analyze=(index=7,operationId='operation-test-0001',extra={})=>api({_action:'agent.cart.analyze',cart:'MC 01',recordId:records[index].id,sourceHash:records[index].sourceHash,operationId,...extra});
+  return{ctx,props,tables,calls,records,ncs,actor,api,analyze};
+};
