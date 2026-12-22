@@ -98,56 +98,6 @@ function refreshPresence(){
   document.head.appendChild(sc);
 }
 
-// ─── TEMPO DE REPARO (estimado) + dificuldade da moto (mesmo do gestor) ───
-let _temposReparo = (function(){ try { return JSON.parse(localStorage.getItem('vammo_tempos_reparo_cache')||'null') || {}; } catch { return {}; } })();
-function syncTempoReparoFromGAS(){
-  gasGet('action=tempoReparoGet', (d, err) => {
-    if (err || !d || !d.ok || !d.placas) return;
-    _temposReparo = d.placas;
-    try { localStorage.setItem('vammo_tempos_reparo_cache', JSON.stringify(_temposReparo)); } catch {}
-    try { render(); } catch(e){}
-  });
-}
-function nivelReparo(min){ if (min <= 40) return 'rapido'; if (min <= 120) return 'medio'; return 'dificil'; }
-function fmtTempoReparo(min){ if (min < 60) return min + ' min'; const h=Math.floor(min/60), m=min%60; return m>0 ? (h+'h '+m+'min') : (h+'h'); }
-function reparoDoMec(mec){
-  const email = String(mec||'').toLowerCase().trim(); if (!email) return null;
-  const os = _osByEmail[email]; if (!os || !os.placa) return null;
-  const r = _temposReparo[os.placa];
-  return r ? Object.assign({ placa: os.placa }, r) : null;
-}
-function reparoPillHtml(mec){
-  const r = reparoDoMec(mec); if (!r) return '';
-  const nivel = nivelReparo(r.minutos);
-  return '<div class="ccv-reparo ' + nivel + '" title="' + r.qtd_pecas + ' pe&ccedil;a(s) na placa ' + r.placa + '">' +
-    '<span class="rp-bolinha"></span>' +
-    '<span class="rp-tempo">' + fmtTempoReparo(r.minutos) + '</span>' +
-    '<span class="rp-qtd">· ' + r.qtd_pecas + ' pe&ccedil;a' + (r.qtd_pecas !== 1 ? 's' : '') + '</span>' +
-  '</div>';
-}
-
-// ─── FLAG IoT (rastreador a remover) — mesmo do gestor ───
-let _flagsIot = (function(){ try { return JSON.parse(localStorage.getItem('vammo_flags_iot_cache')||'null') || {}; } catch { return {}; } })();
-function syncFlagIotFromGAS(){
-  gasGet('action=flagIotGet', (d, err) => {
-    if (err || !d || !d.ok || !d.flags) return;
-    _flagsIot = d.flags;
-    try { localStorage.setItem('vammo_flags_iot_cache', JSON.stringify(_flagsIot)); } catch {}
-    try { render(); } catch(e){}
-  });
-}
-function flagIotDoMec(mec){
-  const email = String(mec||'').toLowerCase().trim(); if (!email) return null;
-  const os = _osByEmail[email]; if (!os || !os.placa) return null;
-  return _flagsIot[String(os.placa).trim().toUpperCase()] || null;
-}
-function flagIotHtml(mec){
-  const status = flagIotDoMec(mec); if (!status) return '';
-  if (status === 'PENDENTE') return '<span class="iot-flag pend" title="📡 Rastreador IoT precisa ser removido nesta moto">📡</span>';
-  if (status === 'REMOVIDO') return '<span class="iot-flag done" title="✅ Rastreador IoT já removido">✅</span>';
-  return '';
-}
-
 // Lista de carrinhos vinda do servidor (cadastrada no gestor) — fonte da verdade.
 // Cache em localStorage pra ter dados na 1ª render sem esperar GAS.
 let _cartListServer = (function(){
@@ -206,53 +156,6 @@ function fetchCartListMain(){
     try { localStorage.setItem('vammo_carts_server_cache', JSON.stringify(_cartListServer)); } catch {}
     try { render(); } catch(e) {}
   });
-}
-
-// Em moto (IN_PROGRESS via Metabase) · ociosidade = timer no app.
-let _osByEmail = {};   // só in_progress: { email: {placa, since} }
-let _wasInProg = {};
-let _idleStart = {};
-try { _idleStart = JSON.parse(localStorage.getItem('vammo_idle_start') || '{}'); } catch(e){ _idleStart = {}; }
-function _saveIdleStart(){ try { localStorage.setItem('vammo_idle_start', JSON.stringify(_idleStart)); } catch(e){} }
-function fmtElapsedMs(ms){
-  let s = Math.max(0, Math.floor((Date.now()-ms)/1000));
-  const d = Math.floor(s/86400); s -= d*86400;
-  const h = Math.floor(s/3600); s -= h*3600;
-  const m = Math.floor(s/60);
-  if (d > 0) return d+'d '+h+'h';
-  if (h > 0) return h+'h '+m+'min';
-  return m+'min';
-}
-function osBadgeHtml(mec, cartTs){
-  const email = String(mec||'').toLowerCase().trim();
-  if (!email) return '';
-  const o = _osByEmail[email];
-  if (o) {
-    const ms = Date.parse(o.since) || Date.now();
-    return '<div class="ccv-os on" title="Executando OS agora">🏍️ Em moto'+(o.placa?(' · '+o.placa):'')+'<span class="ccv-os-t">há '+fmtElapsedMs(ms)+'</span></div>';
-  }
-  let sinceMs = _idleStart[email];
-  if (!sinceMs || (Date.now() - sinceMs) > 12*3600*1000) { sinceMs = Date.now(); _idleStart[email] = sinceMs; _saveIdleStart(); }
-  return '<div class="ccv-os idle" title="Sem moto em andamento">💤 Ocioso<span class="ccv-os-t">há '+fmtElapsedMs(sinceMs)+'</span></div>';
-}
-function refreshOsStatus(){
-  const cbName='_os_'+Date.now()+'_'+Math.floor(Math.random()*9999);
-  const sc=document.createElement('script'); let done=false;
-  const t=setTimeout(()=>{ if(!done){done=true;clean();} }, 20000);
-  window[cbName]=function(d){ if(done)return; done=true; clean();
-    if(!d||!d.ok||!d.os) return;
-    const inprog={};
-    Object.keys(d.os).forEach(e=>{ if(d.os[e] && d.os[e].status==='in_progress') inprog[e]=d.os[e]; });
-    let changed=false;
-    Object.keys(inprog).forEach(e=>{ _wasInProg[e]=true; if(_idleStart[e]){ delete _idleStart[e]; changed=true; } });
-    Object.keys(_wasInProg).forEach(e=>{ if(_wasInProg[e] && !inprog[e]){ _wasInProg[e]=false; if(!_idleStart[e]){ _idleStart[e]=Date.now(); changed=true; } } });
-    if(changed) _saveIdleStart();
-    _osByEmail=inprog; try{render();}catch(e){}
-  };
-  function clean(){ clearTimeout(t); delete window[cbName]; if(sc.parentNode)sc.parentNode.removeChild(sc); }
-  sc.onerror=function(){ if(!done){done=true;clean();} };
-  sc.src=PRESENCE_URL+'?action=osStatus&callback='+cbName;
-  document.head.appendChild(sc);
 }
 
 function setSyncStatus(state, msg) {
@@ -314,9 +217,6 @@ function carregarTudo() {
   if (_base) { try { render(); } catch(e) {} }
   refreshPresence(); // celular online + bateria (Headwind)
   fetchCartList();   // lista de carrinhos cadastrada no gestor (inclui novos)
-  refreshOsStatus(); // em moto / ocioso por mecânico
-  syncTempoReparoFromGAS(); // tempo estimado de reparo + dificuldade da moto
-  syncFlagIotFromGAS();     // flag de rastreador IoT a remover
   let pending = 3;
   function done() { pending--; if (pending === 0) {
     _carregando = false;
@@ -467,9 +367,6 @@ function render() {
         <div class="ccv-status">${label}</div>
         ${perfilTag}
         ${phoneBadge}
-        ${st.status === 'logado' ? osBadgeHtml(mec, st.last ? st.last.ts : '') : ''}
-        ${st.status === 'logado' ? reparoPillHtml(mec) : ''}
-        ${st.status === 'logado' ? flagIotHtml(mec) : ''}
       </div>
       <div>
         ${mec ? `<div class="ccv-mec">👤 ${mec}</div>` : ''}

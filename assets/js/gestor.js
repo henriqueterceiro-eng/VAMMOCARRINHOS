@@ -606,7 +606,7 @@ function showPanel(id) {
   if (id === 'dashboard') renderDashboard();
   if (id === 'registros') renderRegistros();
   if (id === 'nc') renderNC();
-  if (id === 'carrinhos') { renderCarrinhos(); syncPerfisFromGAS(); refreshOsStatus(); fetchManualGrants(); renderRhidGaps(); }
+  if (id === 'carrinhos') { renderCarrinhos(); syncPerfisFromGAS(); fetchManualGrants(); renderRhidGaps(); }
   if (id === 'perfis') { renderPerfis(); syncPerfisFromGAS(); }
   if (id === 'estoque') { renderEstoque(); syncEstoqueFromGAS(); syncGameStartFromGAS(); }
   if (id === 'frota') { renderFrota(); refreshPresence(); }
@@ -1264,41 +1264,6 @@ function batterySvg(lvl){
 function refreshPresence() { return window.VammoPhones ? VammoPhones.refresh({ silent: true }) : Promise.resolve(); }
 function renderFrota() { if (window.VammoPhones) VammoPhones.render(); }
 
-// ─── STATUS DE OS: em moto (IN_PROGRESS via Metabase) · ocioso = timer no app ───
-let _osByEmail = {};   // só in_progress: { email: {placa, since} }
-let _wasInProg = {};   // quem estava em moto (p/ detectar a saída)
-let _idleStart = {};   // email -> ms em que a ociosidade começou (persistido)
-try { _idleStart = JSON.parse(localStorage.getItem('vammo_idle_start') || '{}'); } catch(e){ _idleStart = {}; }
-function _saveIdleStart(){ try { localStorage.setItem('vammo_idle_start', JSON.stringify(_idleStart)); } catch(e){} }
-
-function refreshOsStatus(){
-  const cfg = getConfig();
-  if (!cfg.presenceUrl) return;
-  gasGet(cfg.presenceUrl, 'action=osStatus', (d) => {
-    if (!d || !d.ok || !d.os) return;
-    const inprog = {};
-    Object.keys(d.os).forEach(e => { if (d.os[e] && d.os[e].status === 'in_progress') inprog[e] = d.os[e]; });
-    let changed = false;
-    // está em moto agora: zera o timer de ocioso
-    Object.keys(inprog).forEach(e => { _wasInProg[e] = true; if (_idleStart[e]) { delete _idleStart[e]; changed = true; } });
-    // acabou de sair do in_progress: começa a contar a ociosidade
-    Object.keys(_wasInProg).forEach(e => {
-      if (_wasInProg[e] && !inprog[e]) { _wasInProg[e] = false; if (!_idleStart[e]) { _idleStart[e] = Date.now(); changed = true; } }
-    });
-    if (changed) _saveIdleStart();
-    _osByEmail = inprog;
-    if (document.getElementById('panel-carrinhos')?.classList.contains('active')) { try { renderCarrinhos(); } catch(e){} }
-  });
-}
-function fmtElapsedMs(ms){
-  let s = Math.max(0, Math.floor((Date.now()-ms)/1000));
-  const d = Math.floor(s/86400); s -= d*86400;
-  const h = Math.floor(s/3600); s -= h*3600;
-  const m = Math.floor(s/60);
-  if (d > 0) return d+'d '+h+'h';
-  if (h > 0) return h+'h '+m+'min';
-  return m+'min';
-}
 // ─── POPUP DE ATUALIZAÇÕES (1× por user, até clicar "Entendido") ───────────────────────
 // Pra forçar mostrar de novo: troca o VERSION abaixo (cria uma "release").
 const VAMMO_UPDATES_VERSION = '2026-06-21-v4';
@@ -1368,103 +1333,6 @@ function fecharPopupUpdates() {
   ov.classList.remove('show');
   try { localStorage.setItem(_updatesKey(), VAMMO_UPDATES_VERSION); } catch {}
   setTimeout(() => ov.remove(), 400);
-}
-
-// ─── FLAG IoT (rastreador): pendente = pisca, removido recente = verde fixo ───────────
-let _flagsIot = (function(){
-  try { return JSON.parse(localStorage.getItem('vammo_flags_iot_cache')||'null') || {}; }
-  catch { return {}; }
-})();
-function syncFlagIotFromGAS() {
-  const cfg = getConfig();
-  if (!cfg.webhookUrl) return;
-  gasGet(cfg.webhookUrl, 'action=flagIotGet', (d, err) => {
-    if (err || !d?.ok || !d.flags) return;
-    _flagsIot = d.flags;
-    try { localStorage.setItem('vammo_flags_iot_cache', JSON.stringify(_flagsIot)); } catch {}
-    if (document.getElementById('panel-carrinhos')?.classList.contains('active')) renderCarrinhos();
-  });
-}
-function flagIotDoMec(mec) {
-  const email = String(mec||'').toLowerCase().trim();
-  if (!email) return null;
-  const os = _osByEmail[email];
-  if (!os || !os.placa) return null;
-  const placa = String(os.placa).trim().toUpperCase();
-  return _flagsIot[placa] || null;
-}
-function flagIotHtml(mec) {
-  const status = flagIotDoMec(mec);
-  if (!status) return '';
-  if (status === 'PENDENTE') {
-    return '<span class="iot-flag pend" title="📡 Rastreador IoT precisa ser removido nesta moto">📡</span>';
-  }
-  if (status === 'REMOVIDO') {
-    return '<span class="iot-flag done" title="✅ Rastreador IoT já foi removido">✅</span>';
-  }
-  return '';
-}
-
-// ─── TEMPO DE REPARO (soma item_group.time_target da OS atual via Metabase) ────────────
-let _temposReparo = (function(){
-  try { return JSON.parse(localStorage.getItem('vammo_tempos_reparo_cache')||'null') || {}; }
-  catch { return {}; }
-})();
-function syncTempoReparoFromGAS() {
-  const cfg = getConfig();
-  if (!cfg.webhookUrl) return;
-  gasGet(cfg.webhookUrl, 'action=tempoReparoGet', (d, err) => {
-    if (err || !d?.ok || !d.placas) return;
-    _temposReparo = d.placas;
-    try { localStorage.setItem('vammo_tempos_reparo_cache', JSON.stringify(_temposReparo)); } catch {}
-    if (document.getElementById('panel-carrinhos')?.classList.contains('active')) renderCarrinhos();
-    refreshDetailIfOpen();
-  });
-}
-function nivelReparo(min) {
-  if (min <= 40)  return 'rapido';
-  if (min <= 120) return 'medio';
-  return 'dificil';
-}
-function fmtTempoReparo(min) {
-  if (min < 60) return min + ' min';
-  const h = Math.floor(min/60), m = min%60;
-  return m > 0 ? (h + 'h ' + m + 'min') : (h + 'h');
-}
-// Retorna o reparo da placa atual do mecânico, se houver
-function reparoDoMec(mec) {
-  const email = String(mec||'').toLowerCase().trim();
-  if (!email) return null;
-  const os = _osByEmail[email];
-  if (!os || !os.placa) return null;
-  const r = _temposReparo[os.placa];
-  return r ? Object.assign({ placa: os.placa }, r) : null;
-}
-function reparoPillHtml(mec) {
-  const r = reparoDoMec(mec);
-  if (!r) return '';
-  const nivel = nivelReparo(r.minutos);
-  return '<div class="ccv-reparo ' + nivel + '" title="' + r.qtd_pecas + ' pe&ccedil;a(s) solicitada(s) na placa ' + r.placa + '">' +
-    '<span class="rp-bolinha"></span>' +
-    '<span class="rp-tempo">' + fmtTempoReparo(r.minutos) + '</span>' +
-    '<span class="rp-qtd">· ' + r.qtd_pecas + ' pe&ccedil;a' + (r.qtd_pecas !== 1 ? 's' : '') + '</span>' +
-  '</div>';
-}
-
-// mec = e-mail do mecânico logado; cartTs = ISO do check-in (fallback p/ início do ocioso)
-function osBadgeHtml(mec, cartTs){
-  const email = String(mec||'').toLowerCase().trim();
-  if (!email) return '';
-  const o = _osByEmail[email];
-  if (o) { // em moto
-    const ms = Date.parse(o.since) || Date.now();
-    return '<div class="ccv-os on" title="Executando OS agora">🏍️ Em moto'+(o.placa?(' · '+o.placa):'')+'<span class="ccv-os-t">há '+fmtElapsedMs(ms)+'</span></div>';
-  }
-  // ocioso: conta desde que saiu do in_progress (ou desde que o app o viu ocioso).
-  // Teto de 12h pra não arrastar madrugada/carrinho preso logado.
-  let sinceMs = _idleStart[email];
-  if (!sinceMs || (Date.now() - sinceMs) > 12*3600*1000) { sinceMs = Date.now(); _idleStart[email] = sinceMs; _saveIdleStart(); }
-  return '<div class="ccv-os idle" title="Sem moto em andamento">💤 Ocioso<span class="ccv-os-t">há '+fmtElapsedMs(sinceMs)+'</span></div>';
 }
 
 // Último check-in/checkout de cada carrinho segundo o SERVIDOR (registrosRange, 45 dias, só metadados).
@@ -4593,7 +4461,6 @@ function iniciarAutoSync() {
   // presença (celular online via Headwind MDM) — independe do webhook de registros
   if (!_presTimer) {
     setTimeout(refreshPresence, 1500); _presTimer = setInterval(refreshPresence, 30000);
-    setTimeout(refreshOsStatus, 2500); setInterval(refreshOsStatus, 60000); // em moto / ocioso
   }
   const cfg = getConfig();
   if (!cfg.webhookUrl) return;
@@ -4933,29 +4800,6 @@ function openDetail(id) {
 
   const cartEscBtn = (rec.carrinho || '').replace(/'/g,'');
   const mecEscBtn = (rec.mecanico || '').replace(/'/g,'');
-  // Bloco de reparo em andamento (se o mecânico atual estiver em uma placa com peças)
-  const repInfo = reparoDoMec(rec.mecanico);
-  const nivelRep = repInfo ? nivelReparo(repInfo.minutos) : '';
-  const corNivel = nivelRep === 'rapido' ? '#22c55e' : nivelRep === 'medio' ? '#f59e0b' : '#ef4444';
-  const reparoBlock = repInfo ? `
-    <div style="margin-top:12px;background:${corNivel}10;border:1px solid ${corNivel}44;border-radius:10px;overflow:hidden;">
-      <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border-bottom:1px solid ${corNivel}22;gap:8px;">
-        <div style="min-width:0;">
-          <div style="font-size:10.5px;font-weight:800;letter-spacing:1.2px;text-transform:uppercase;color:${corNivel};">🔧 Reparo · ${repInfo.placa}</div>
-          <div style="font-size:10.5px;color:var(--gr);margin-top:1px;">SO #${repInfo.so_id} · ${repInfo.qtd_pecas} peça${repInfo.qtd_pecas!==1?'s':''}</div>
-        </div>
-        <div style="font-family:'Barlow Condensed',sans-serif;font-size:20px;font-weight:900;color:#fff;line-height:1;white-space:nowrap;">${fmtTempoReparo(repInfo.minutos)}</div>
-      </div>
-      <ul style="list-style:none;padding:0;margin:0;max-height:160px;overflow-y:auto;">
-        ${(repInfo.pecas||[]).map(p => `
-          <li style="display:flex;justify-content:space-between;align-items:center;padding:6px 12px;border-top:1px solid rgba(255,255,255,.04);font-size:12px;">
-            <span style="color:#fff;">${p.nome}</span>
-            <span style="font-weight:700;color:${corNivel};font-size:12px;white-space:nowrap;">${p.min}min</span>
-          </li>
-        `).join('')}
-      </ul>
-    </div>
-  ` : '';
   document.getElementById('detail-body').innerHTML = `
     <div class="detail-row"><span class="lbl">ID</span><span class="val monospace">${rec.id}</span></div>
     <div class="detail-row"><span class="lbl">Tipo</span><span class="val">${rec.tipo === 'checkin' ? '<span class="badge bgn">CHECK-IN</span>' : '<span class="badge byw">CHECK-OUT</span>'}</span></div>
@@ -4963,7 +4807,6 @@ function openDetail(id) {
     <div class="detail-row"><span class="lbl">Mecânico</span><span class="val">${rec.mecanico}</span></div>
     <div class="detail-row"><span class="lbl">Checklist</span><span class="val">${ok} OK · ${ncs.length} problema(s)</span></div>
     <div class="detail-row"><span class="lbl">Data/Hora</span><span class="val">${fmtDateFull(rec.ts)}</span></div>
-    ${reparoBlock}
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 4px;">
       <button class="btn-sm btn-az" onclick="openCartQR('${cartEscBtn}')" title="Abrir QR Code deste carrinho (backup do físico)">📱 Ver QR Code</button>
       <button class="btn-sm btn-outline" onclick="abrirHistoricoNCs('${cartEscBtn}')" title="Reposições deste carrinho">📋 Histórico do Carrinho</button>
@@ -5661,12 +5504,6 @@ function bootApp() {
     }
     if (document.getElementById('panel-carrinhos')?.classList.contains('active')) renderCarrinhos();
   });
-  // Tempo de reparo via Metabase (sync no boot + a cada 90s — cache de 60s no GAS)
-  syncTempoReparoFromGAS();
-  setInterval(syncTempoReparoFromGAS, 90000);
-  // Flag IoT (rastreador): sync no boot + a cada 2min
-  syncFlagIotFromGAS();
-  setInterval(syncFlagIotFromGAS, 120000);
   // Popup de atualizações (mostra 1x por user até clicar Entendido)
   // Updates are available on demand; never interrupt the operator on login.
   // Re-sync periódico (silencioso — só atualiza cache; UI atualiza quando user troca de aba ou clica Atualizar)

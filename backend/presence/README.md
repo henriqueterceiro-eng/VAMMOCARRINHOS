@@ -56,7 +56,7 @@ Validação: `node local/phones-offboarding.test.cjs`, `node local/phones-lifecy
 
 ## Configuração e manutenção
 
-As propriedades existentes `HMDM_URL`, `HMDM_LOGIN`, `HMDM_PASSWORD` e `ONLINE_MIN` continuam válidas. Propriedades opcionais: `CARRINHOS_SHEET_ID`, `CELULARES_SHEET_ID`, `CELULARES_ADMIN_EMAILS`. `METABASE_API_KEY` é necessária para a lista de desligados; sem ela, a tela avisa que os desligamentos não puderam ser consultados e o recolhimento continua possível com motivo. A conta do conector no Headwind precisa poder criar cadastros (`PUT /rest/private/devices`) para o cadastro com QR. Os escopos Apps Script são os mesmos da implantação anterior.
+As propriedades existentes `HMDM_URL`, `HMDM_LOGIN`, `HMDM_PASSWORD` e `ONLINE_MIN` continuam válidas. Propriedades opcionais: `CARRINHOS_SHEET_ID`, `CELULARES_SHEET_ID`, `CELULARES_ADMIN_EMAILS`. `METABASE_API_KEY` é necessária para a lista de desligados, único uso do Metabase neste conector (o status de moto por mecânico, `osStatus`, foi desligado em 22/12/2026 e responde `ok: false`); sem ela, a tela avisa que os desligamentos não puderam ser consultados e o recolhimento continua possível com motivo. A conta do conector no Headwind precisa poder criar cadastros (`PUT /rest/private/devices`) para o cadastro com QR. Os escopos Apps Script são os mesmos da implantação anterior.
 
 O GET legado `devices` mantém somente presença, bateria, e-mail, nome do cadastro e última conexão para o encarregado. Coordenadas, serial e IMEI são fornecidos pela API autenticada e filtrada por equipe.
 

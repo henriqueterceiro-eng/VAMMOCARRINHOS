@@ -45,7 +45,7 @@ await fs.mkdir('local/presence-remote/release-backup', { recursive: true });
 await fs.writeFile('local/presence-remote/release-backup/content.json', JSON.stringify(remote));
 await fs.writeFile('local/presence-remote/release-backup/deployment.json', JSON.stringify(previous));
 await json('/content', 'PUT', { files });
-const version = await json('/versions', 'POST', { description: 'Celulares: desligamento automático (recolher, receber, zerar, reativar) e cadastro no Headwind com QR' });
+const version = await json('/versions', 'POST', { description: 'Desliga o status de moto por mecânico (osStatus) e tira a chave do Metabase do código; Metabase só para o cadastro de mecânicos' });
 try {
   await json('/deployments/' + deploymentId, 'PUT', { deploymentConfig: { ...previous.deploymentConfig, versionNumber: version.versionNumber, description: 'Gestão de celulares e alertas · '+new Date().toISOString().slice(0,10) } });
   const base = 'https://script.google.com/macros/s/' + deploymentId + '/exec';
