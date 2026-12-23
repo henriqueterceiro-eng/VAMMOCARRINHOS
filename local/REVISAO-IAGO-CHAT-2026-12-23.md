@@ -2,6 +2,8 @@
 
 Revisão de 23/12/2026. Desenvolvimento em `output/iago-chat-2026-12-22`, branch `codex/iago-chat`, preservando trabalhos paralelos. Nenhum teste desta alteração ativa bases reais ou chama a API paga.
 
+Versão de interface: `2026.12.23.1`, com 61 arquivos públicos. Conector publicado na versão 40, preservando a implantação e a URL existentes.
+
 ## Comportamento
 
 - Avatar flutuante abre chat no gestor/líder, com campo de mensagem, seletor de base e resultados dentro da conversa. Funciona nas demais abas, com fechamento por Escape e foco acessível.
@@ -23,3 +25,9 @@ Revisão de 23/12/2026. Desenvolvimento em `output/iago-chat-2026-12-22`, branch
 ## Escopo preservado
 
 O teto de US$43 e as liberações por base continuam em vigor. Não habilitar uma base para validar a publicação. A conversa usa os alertas de celulares existentes; os novos cruzamentos de presença Mechanics, identificação física no acesso e estoque mínimo continuam fora desta alteração. Não há interpretação livre de pedidos para executar operações fora das tarefas descritas.
+
+## Publicação
+
+O login Google precisou ser renovado pelo usuário. A primeira tentativa foi revertida automaticamente porque a validação exigia todas as bases desligadas, enquanto uma base já estava liberada no painel. O publicador passou a conferir a configuração anterior antes da escrita e exigir sua preservação; `--expect-nc-off` continua disponível para quando essa condição for requerida.
+
+A publicação concluída do servidor foi da versão 38 para a 40, com `iagoChat:true`, `iagoBackwardNc:true`, autenticação exigida inclusive em `agent.chat`, teto de US$43 e uma base liberada antes/depois. Nenhuma liberação foi alterada nem aparelho real movimentado. O resultado e os backups estão no diretório ignorado `local/presence-remote/release-backup/` deste checkout.
