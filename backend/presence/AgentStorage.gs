@@ -98,15 +98,29 @@ function agentSource_() {
   records.sort(function (a, b) { return Date.parse(a.ts) - Date.parse(b.ts) || a.id.localeCompare(b.id); });
   return { records: records, cartBases: cartBases, lookbackDays: cfg.lookbackDays, malformed: malformed, timestampConflicts: timestampConflicts };
 }
-function agentOpenCartNCs_(cart) {
-  var book = SpreadsheetApp.openById(P_().getProperty('CARRINHOS_SHEET_ID') || PHONES_CARRINHOS_SHEET);
-  var sheet = book.getSheetByName('Nao_Conformidades'), byTool = {};
-  if (!sheet || sheet.getLastRow() < 2) return [];
+function agentReadOpenNCs_(book) {
+  book=book||SpreadsheetApp.openById(P_().getProperty('CARRINHOS_SHEET_ID') || PHONES_CARRINHOS_SHEET);
+  var sheet = book.getSheetByName('Nao_Conformidades'), groups = Object.create(null);
+  if(!sheet)PhonesDomain.fail('NC_SOURCE_UNAVAILABLE','O cadastro de NCs não pôde ser consultado. Tente atualizar novamente.');
+  if(sheet.getLastRow()<2)return [];
   sheet.getRange(2, 1, sheet.getLastRow() - 1, 9).getValues().forEach(function (row) {
-    if (row[7] || AgentDomain.cart(row[3]) !== cart || !row[1]) return;
-    byTool[String(row[1])] = { carrinho: cart, ferramenta: String(row[1]), motivo: String(row[2] || ''), recId: String(row[0] || ''), ts: row[6] instanceof Date ? row[6].toISOString() : String(row[6] || '') };
+    if(row[7]||!row[1]||!row[3])return;
+    var cart=AgentDomain.cart(row[3]),tool=String(row[1]),key=cart+'|'+tool,raw=row[6] instanceof Date?row[6].toISOString():String(row[6]||''),at=Date.parse(raw);
+    var entry={carrinho:cart,ferramenta:tool,motivo:String(row[2]||''),recId:String(row[0]||''),ts:Number.isFinite(at)?new Date(at).toISOString():'',integrityIssue:!Number.isFinite(at)},old=groups[key];
+    if(!old){groups[key]=entry;return;}
+    var inconsistent=old.integrityIssue||entry.integrityIssue||old.motivo!==entry.motivo;
+    if(Number.isFinite(at)&&(!old.ts||at<Date.parse(old.ts)))groups[key]=entry;
+    groups[key].integrityIssue=inconsistent;
   });
-  return Object.keys(byTool).map(function (tool) { return byTool[tool]; });
+  return Object.keys(groups).map(function(key){return groups[key];}).sort(function(a,b){return (Date.parse(a.ts)||0)-(Date.parse(b.ts)||0)||a.carrinho.localeCompare(b.carrinho)||a.ferramenta.localeCompare(b.ferramenta);});
+}
+function agentOpenCartNCs_(cart) { return agentReadOpenNCs_().filter(function(nc){return nc.carrinho===AgentDomain.cart(cart);}); }
+function agentBaseNCs_(actor,selectedBase) {
+  if(selectedBase&&!PhonesDomain.canSee(actor,selectedBase))PhonesDomain.fail('FORBIDDEN','Esta base não está no seu acesso.');
+  var book=SpreadsheetApp.openById(P_().getProperty('CARRINHOS_SHEET_ID')||PHONES_CARRINHOS_SHEET),sheet=book.getSheetByName('Carrinhos'),bases={};
+  if(!sheet)PhonesDomain.fail('NC_SOURCE_UNAVAILABLE','O cadastro de bases dos carrinhos não pôde ser consultado.');
+  if(sheet.getLastRow()>1)sheet.getRange(2,1,sheet.getLastRow()-1,2).getValues().forEach(function(row){bases[AgentDomain.cart(row[0])]=String(row[1]||'');});
+  return agentReadOpenNCs_(book).map(function(nc){return Object.assign({},nc,{base:bases[nc.carrinho]||AgentDomain.base(nc.carrinho)});}).filter(function(nc){return nc.base&&PhonesDomain.canSee(actor,nc.base)&&(!selectedBase||nc.base===selectedBase);});
 }
 function agentFacts_(records, store, cfg) {
   var saved = store.all('Agente_Analises'), out = {};

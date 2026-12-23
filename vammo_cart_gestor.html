@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="vammo-release" content="2026.12.22.11">
+  <meta name="vammo-release" content="2026.12.23.1">
   <title>VAMMO · Gestor de Carrinhos</title>
   <link href="assets/fonts/fonts.css?v=95ef98bf3df8" rel="stylesheet">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
@@ -22,8 +22,9 @@
 
 
 <link rel="stylesheet" href="assets/css/gestor.css?v=acefccfd5729">
-<link rel="stylesheet" href="assets/css/interface.css?v=05aca9ac429e">
+<link rel="stylesheet" href="assets/css/interface.css?v=3dfd6786009e">
 <link rel="stylesheet" href="assets/css/operations.css?v=8b3a61de6e67">
+<link rel="stylesheet" href="assets/css/iago-chat.css?v=80af1985a98f">
 <link rel="stylesheet" href="assets/css/carts.css?v=7bf2fd87a368">
 <link rel="stylesheet" href="assets/css/nc-workflow.css?v=7c03368b6687">
 <link rel="stylesheet" href="assets/css/phones-lifecycle.css?v=634a7331761c">
@@ -112,7 +113,7 @@
       </div>
     </nav>
     <div class="sidebar-footer">
-      <div class="version">Vammo Carrinhos · 22.12.26.11</div>
+      <div class="version">Vammo Carrinhos · 23.12.26.1</div>
       <div id="total-records-footer" style="margin-top:4px;">–</div>
     </div>
   </div>
@@ -909,15 +910,26 @@
   <a class="lightbox-open-tab" id="lightbox-open" href="#" target="_blank" rel="noopener">↗ Abrir em nova aba</a>
 </div>
 
-<script src="assets/js/domain.js?v=8147106ba940" defer></script>
-<script src="assets/js/interface.js?v=a183da6b76a1" defer></script>
+<button type="button" id="iago-chat-launcher" class="iago-chat-launcher" aria-label="Conversar com IAgo" aria-controls="iago-chat" aria-expanded="false"><img src="assets/img/iago-avatar.png" width="48" height="48" alt=""><span>IAgo</span></button>
+<aside id="iago-chat" class="iago-chat" role="dialog" aria-modal="false" aria-labelledby="iago-chat-title" hidden>
+  <header class="iago-chat-header"><img src="assets/img/iago-avatar.png" width="46" height="46" alt=""><div class="iago-chat-heading"><h2 id="iago-chat-title">IAgo</h2><p>Seu assistente de carrinhos e celulares</p></div><button type="button" id="iago-chat-close" aria-label="Fechar conversa com IAgo">×</button></header>
+  <div class="iago-chat-scope"><label for="iago-chat-base">Base</label><select id="iago-chat-base"><option value="">Sua base</option></select></div>
+  <div id="iago-chat-log" class="iago-chat-log" role="log" aria-live="polite" aria-relevant="additions" aria-label="Conversa com IAgo"></div>
+  <div id="iago-chat-status" class="iago-chat-status" role="status"></div>
+  <form id="iago-chat-form" class="iago-chat-form"><label for="iago-chat-input">Mensagem para o IAgo</label><textarea id="iago-chat-input" rows="1" maxlength="1000" placeholder="Mostre as NCs da minha base" autocomplete="off"></textarea><button type="submit">Enviar</button></form>
+  <p class="iago-chat-cost">Consultar NCs e conferir celulares não consome IA paga. Analisar fotos depende da liberação da base e do orçamento.</p>
+</aside>
+
+<script src="assets/js/domain.js?v=744340189827" defer></script>
+<script src="assets/js/interface.js?v=ae7580dcfb31" defer></script>
 <script src="assets/js/phones.js?v=7a6d0ee4c9d9" defer></script>
 <script src="assets/js/phones-lifecycle.js?v=06eb1cbf78c7" defer></script>
-<script src="assets/js/agent.js?v=862cf5a4ad1c" defer></script>
-<script src="assets/js/carts-ui.js?v=0ecfd59e8705" defer></script>
+<script src="assets/js/agent.js?v=3f58fb1c01d4" defer></script>
+<script src="assets/js/iago-chat.js?v=595dbf59ca2f" defer></script>
+<script src="assets/js/carts-ui.js?v=ab895d780397" defer></script>
 <script src="assets/js/cart-3d.js?v=cd32ab857689" defer></script>
-<script src="assets/js/gestor.js?v=8436310d3972" defer></script>
-<script src="assets/js/nc-workflow.js?v=2037cb9df2b5" defer></script>
+<script src="assets/js/gestor.js?v=5cb1d1b889be" defer></script>
+<script src="assets/js/nc-workflow.js?v=8636183f8a54" defer></script>
 <script src="assets/js/nc-leader.js?v=3e0be380bc84" defer></script>
 </body>
 </html>

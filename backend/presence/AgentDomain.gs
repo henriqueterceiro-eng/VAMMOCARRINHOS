@@ -91,12 +91,39 @@ var AgentDomain = (function () {
     Object.keys(previous).forEach(function (id) { var old = previous[id]; if (old.category === category && scope(old.base) && !ids[id] && old.active) result[id] = Object.assign({}, old, { active: false, clearedAt: now, version: old.version + 1 }); });
     return result;
   }
+  function ncAnchor(records,nc) {
+    var signal=records.find(function(r){return cart(r.carrinho)===cart(nc.carrinho)&&r.id===nc.recId;}),reported=Date.parse(nc.ts),recorded=Date.parse(signal?.ts);
+    var conflict=nc.integrityIssue||signal?.integrityIssue||Number.isFinite(reported)&&Number.isFinite(recorded)&&reported!==recorded;
+    var at=Number.isFinite(reported)?reported:!signal?.integrityIssue?recorded:NaN;
+    if(conflict||!Number.isFinite(at)||at>Date.now()+300000)return null;
+    if(!signal)signal=records.find(function(r){return cart(r.carrinho)===cart(nc.carrinho)&&Date.parse(r.ts)===at&&r.ferramentas?.[nc.ferramenta];});
+    return {at:at,ts:new Date(at).toISOString(),recordId:signal?.id||null};
+  }
+  function investigateNc(records,facts,nc) {
+    var target=cart(nc.carrinho),tool=String(nc.ferramenta||''),anchor=ncAnchor(records,nc);
+    var before=anchor?records.filter(function(r){return cart(r.carrinho)===target&&Date.parse(r.ts)<=anchor.at;}):[];
+    var timeline=investigate(before,facts,target,tool).timeline;
+    var out={cart:target,tool:tool,anchor:anchor,timeline:timeline,episodes:[],interval:null,status:'insufficient_evidence',explanation:''};
+    if(!anchor){out.status='invalid_nc_anchor';out.explanation='A data original da NC não pôde ser confirmada. Confira a ocorrência antes de estimar um intervalo.';return out;}
+    if(nc.motivo!=='faltando'){out.status='damage';out.explanation='Esta NC registra avaria. A data do relato não comprova quando a ferramenta quebrou, e presença visual não comprova funcionamento.';return out;}
+    var atNc=timeline.find(function(e){return e.recordId===anchor.recordId;});
+    if(atNc?.visual==='visible'){out.status='conflicting_evidence';out.explanation='A ferramenta é identificável na foto do próprio registro da NC. Confira essa divergência antes de estimar uma perda.';return out;}
+    var visible=timeline.filter(function(e){return e.visual==='visible'&&Date.parse(e.ts)<anchor.at;}).pop();
+    var firstAbsent=timeline.find(function(e){return e.visual==='not_visible'&&(!visible||Date.parse(e.ts)>Date.parse(visible.ts));});
+    var interval={from:visible?.ts||null,to:firstAbsent?.ts||anchor.ts,lastVisibleRecordId:visible?.recordId||null,firstSignalRecordId:firstAbsent?.recordId||anchor.recordId,signal:firstAbsent?'visual_not_visible':'declared_missing',gaps:timeline.filter(function(e){return (!visible||Date.parse(e.ts)>Date.parse(visible.ts))&&Date.parse(e.ts)<Date.parse(firstAbsent?.ts||anchor.ts)&&e.visual==='uncertain';}).length,seenAgainAt:null};
+    out.interval=interval;out.episodes=[interval];out.status=visible?'possible_interval':'no_start_bound';
+    out.explanation=visible?'Intervalo para investigação entre a última presença visual identificável anterior à NC e o primeiro sinal posterior de ausência. As evidências não determinam o instante da perda nem responsabilidade pessoal.':'Não foi encontrada presença visual identificável antes da NC no período consultado. O início da possível perda permanece desconhecido.';
+    var later=records.filter(function(r){return cart(r.carrinho)===target&&Date.parse(r.ts)>anchor.at&&!r.integrityIssue&&observation(facts[r.id],tool)==='visible';}).sort(function(a,b){return Date.parse(a.ts)-Date.parse(b.ts);})[0];
+    out.seenAgainAfterNcAt=later?.ts||null;
+    return out;
+  }
   function investigateCart(records, facts, cartName, ncs, alerts) {
     var target = cart(cartName), scoped = records.filter(function (r) { return cart(r.carrinho) === target; }).sort(function (a, b) { return Date.parse(a.ts) - Date.parse(b.ts) || a.id.localeCompare(b.id); });
     var issues = [], reports = {}, ncTools = {};
     (ncs || []).filter(function (nc) { return cart(nc.carrinho) === target; }).forEach(function (nc) {
       var tool = String(nc.ferramenta || ''); if (!tool || ncTools[tool]) return; ncTools[tool] = true;
-      issues.push({ id: 'nc:' + tool, code: nc.motivo === 'faltando' ? 'missing' : 'damaged', severity: 'warning', tool: tool, recordId: nc.recId || '', ts: nc.ts || '', title: tool + (nc.motivo === 'faltando' ? ' em falta' : ' com avaria'), detail: 'Pendência aberta no cadastro de não conformidades.', action: nc.motivo === 'faltando' ? 'Compare a última presença com o primeiro sinal de ausência e confira fisicamente.' : 'Confira a avaria, a foto do registro e a necessidade de reparo ou reposição.' });
+      reports[tool]=investigateNc(scoped,facts,nc);
+      issues.push({ id: 'nc:' + tool, code: nc.motivo === 'faltando' ? 'missing' : 'damaged', severity: 'warning', tool: tool, recordId: nc.recId || '', ts: nc.ts || '', title: tool + (nc.motivo === 'faltando' ? ' em falta' : ' com avaria'), detail: 'Pendência aberta no cadastro de não conformidades.', action: nc.motivo === 'faltando' ? 'Compare a última presença anterior à NC com o primeiro sinal de ausência e confira fisicamente.' : 'Confira a avaria, a foto do registro e a necessidade de reparo ou reposição.' });
     });
     (alerts || []).filter(function (a) { return a.category === 'tools' && a.active !== false && cart(a.entityId) === target; }).forEach(function (a) {
       if (a.code === 'tool_absence' && ncTools[a.tool]) return;
@@ -122,15 +149,15 @@ var AgentDomain = (function () {
     var eligible=ordered.filter(function(r){return !r.integrityIssue&&!facts[r.id]&&Object.keys(r.ferramentas||{}).length&&['sup','inf','elv'].some(function(slot){return typeof r.fotos?.[slot]==='string'&&r.fotos[slot].trim();});}),chosen=[];
     function add(r){if(r&&eligible.indexOf(r)>=0&&chosen.indexOf(r)<0&&chosen.length<limit)chosen.push(r);}
     (ncs||[]).forEach(function(nc){
-      var signal=ordered.find(function(r){return r.id===nc.recId;}),at=Date.parse(signal?.ts||nc.ts);
-      var before=eligible.filter(function(r){return Date.parse(r.ts)<at;});
-      add(before[before.length-1]);add(signal);
+      if(nc.motivo!=='faltando')return;
+      var anchor=ncAnchor(ordered,nc);if(!anchor)return;
+      var report=investigateNc(ordered,facts,nc);if(report.status==='conflicting_evidence')return;
+      var lower=Date.parse(report.interval?.from),before=eligible.filter(function(r){return cart(r.carrinho)===cart(nc.carrinho)&&r.ferramentas[nc.ferramenta]&&Date.parse(r.ts)<anchor.at&&(!Number.isFinite(lower)||Date.parse(r.ts)>lower);}).reverse();
+      add(before[0]);add(eligible.find(function(r){return r.id===anchor.recordId&&r.ferramentas[nc.ferramenta];}));
+      before.slice(1).forEach(add);
     });
-    add(eligible[eligible.length-1]);
-    var dates=(ncs||[]).map(function(nc){return Date.parse(nc.ts);}).filter(Number.isFinite);
-    eligible.sort(function(a,b){function distance(r){return dates.length?Math.min.apply(null,dates.map(function(at){return Math.abs(Date.parse(r.ts)-at);})): -Date.parse(r.ts);}return distance(a)-distance(b);}).forEach(add);
     return chosen;
   }
 
-  return { defaults: DEFAULTS, settings: settings, cart: cart, base: base, phoneAlerts: phoneAlerts, observation: observation, investigate: investigate, investigateCart: investigateCart, investigationCandidates: investigationCandidates, mergeAlerts: mergeAlerts };
+  return { defaults: DEFAULTS, settings: settings, cart: cart, base: base, phoneAlerts: phoneAlerts, observation: observation, investigate: investigate, investigateNc:investigateNc,ncAnchor:ncAnchor,investigateCart: investigateCart, investigationCandidates: investigationCandidates, mergeAlerts: mergeAlerts };
 })();

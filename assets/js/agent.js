@@ -160,22 +160,23 @@
     if (issue.code === 'damaged') $('agent-report').insertAdjacentHTML('afterbegin', '<p class="agent-cart-warning">Esta pendência é uma avaria. Uma janela de ausência, se houver no histórico, não determina quando o dano ocorreu.</p>');
     if (scroll) $('agent-report').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
-  async function investigateCart(cart) {
+  async function investigateCart(cart,tool='') {
     cart = String(cart || '').trim(); if (!cart) return;
+    const credential=VammoPhones.credential();state.investigationToken=credential;
     const generation = state.generation, investigation = ++state.investigation;
     state.pendingCart = cart; state.report = null; state.dossier = null; $('agent-report').hidden = true; $('agent-cart-report').hidden = true;
     showPanel('agente'); await refresh();
-    if (!state.data || !VammoPhones.credential() || generation !== state.generation || investigation !== state.investigation) return;
+    if (!state.data || !VammoPhones.credential() || credential!==VammoPhones.credential() || generation !== state.generation || investigation !== state.investigation) return;
     state.pendingCart = null; message('Investigando as pendências do ' + cart + '…');
     try {
-      const data = await api('cart', { cart, base: isSupervisor() ? _SUPERVISOR_BASE : '' });
-      if (generation !== state.generation || investigation !== state.investigation) return;
+      const data = await api('cart', { cart, tool, base: isSupervisor() ? _SUPERVISOR_BASE : '' });
+      if (generation !== state.generation || investigation !== state.investigation || credential!==VammoPhones.credential()) return;
       if (!data.dossier || !Array.isArray(data.dossier.issues)) throw new Error('A investigação por carrinho ainda precisa ser atualizada no servidor.');
       state.dossier = data;
       if(state.data){state.data.config=data.config;renderBaseControls();}
       $('agent-base').value = data.base; render(); renderCatalog(); $('agent-cart').value = data.dossier.cart; renderTools();
-      renderCartReport(); const primary = data.dossier.issues.findIndex(issue => !!issue.tool); if (primary >= 0) cartEvidence(primary, false);
-      message(''); $('agent-cart-report').focus({ preventScroll: true }); $('agent-cart-report').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      renderCartReport(); const primary = data.dossier.issues.findIndex(issue => tool?issue.tool===tool:!!issue.tool); if (primary >= 0) cartEvidence(primary, false);
+      message('');if(!$('iago-chat')||$('iago-chat').hidden){$('agent-cart-report').focus({ preventScroll: true });$('agent-cart-report').scrollIntoView({ behavior: 'smooth', block: 'start' });}
     } catch (error) { if (generation === state.generation && investigation === state.investigation) message(error.message, 'error'); }
   }
   function manualPlanText() {
@@ -186,7 +187,7 @@
     const unconfirmed=[...state.pending.values()].some(item=>item.cart===state.dossier.dossier.cart&&item.unconfirmed);
     return '<p class="agent-cart-warning">'+esc(text)+' Nenhuma análise começa ao abrir esta tela.</p>'+(pending?'<button type="button" data-agent="cart-status">Consultar análise pendente</button>':'')+(unconfirmed?'<p>A análise anterior ficou sem confirmação. Uma nova tentativa pode gerar outro consumo na OpenAI.</p><button type="button" data-agent="cart-retry">Autorizar nova tentativa</button>':'');
   }
-  function currentInvestigation(cart,generation,investigation) { return generation===state.generation&&investigation===state.investigation&&state.dossier?.dossier.cart===cart&&document.querySelector('#panel-agente.active')&&VammoPhones.credential(); }
+  function currentInvestigation(cart,generation,investigation) { return generation===state.generation&&investigation===state.investigation&&state.dossier?.dossier.cart===cart&&document.querySelector('#panel-agente.active')&&!!VammoPhones.credential()&&VammoPhones.credential()===state.investigationToken; }
   async function analyzeCart() {
     const data=state.dossier,cart=data?.dossier.cart,plan=data?.analysisPlan;
     if(!cart||state.busy||!plan?.records?.length)return;
@@ -200,7 +201,7 @@
         const key=cart+'|'+record.recordId+'|'+record.sourceHash;
         let pending=state.pending.get(key);
         const alreadyPending=!!pending;
-        if(!pending){pending={cart,...record,operationId:crypto.randomUUID?.()||'agent-'+Date.now().toString(36)+'-'+Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')};state.pending.set(key,pending);savePending()}
+        if(!pending){pending={cart,tool:data.selectedTool||'',...record,operationId:crypto.randomUUID?.()||'agent-'+Date.now().toString(36)+'-'+Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')};state.pending.set(key,pending);savePending()}
         message('Analisando '+(completed+1)+' de '+Math.min(plan.records.length,2)+' registros do '+cart+'…');
         let result;
         try {result=await api(alreadyPending?'cart.status':'cart.analyze',pending);}
@@ -215,13 +216,13 @@
         if(result.request.state!=='complete')throw new Error(result.request.message||'A análise não foi concluída. Confira o resultado antes de solicitar novamente.');
         completed++;
       }
-      if(currentInvestigation(cart,generation,investigation)){await investigateCart(cart);if(generation===state.generation&&state.dossier?.dossier.cart===cart)message(completed+' registro(s) analisado(s). Confira as evidências e as lacunas antes de concluir a investigação.','success')}
-    } catch(error) { if(currentInvestigation(cart,generation,investigation)){await investigateCart(cart);const pending=[...state.pending.values()].some(item=>item.cart===cart);if(generation===state.generation&&state.dossier?.dossier.cart===cart)message(error.message+(pending?' Use Consultar análise pendente antes de repetir a solicitação.':''),'error');} }
-    finally { if(generation===state.generation){state.busy=false;if(state.dossier)renderCartReport();} }
+      if(currentInvestigation(cart,generation,investigation)){await investigateCart(cart,data.selectedTool);if(generation===state.generation&&state.dossier?.dossier.cart===cart)message(completed+' registro(s) analisado(s). Confira as evidências e as lacunas antes de concluir a investigação.','success')}
+    } catch(error) { if(currentInvestigation(cart,generation,investigation)){await investigateCart(cart,data.selectedTool);const pending=[...state.pending.values()].some(item=>item.cart===cart);if(generation===state.generation&&state.dossier?.dossier.cart===cart)message(error.message+(pending?' Use Consultar análise pendente antes de repetir a solicitação.':''),'error');} }
+    finally { if(generation===state.generation){state.busy=false;if(state.dossier)renderCartReport();renderBaseControls();} }
   }
   async function refreshAnalysis() {
     if(state.busy||!state.dossier)return;
-    const cart=state.dossier.dossier.cart,generation=state.generation,investigation=state.investigation;state.busy=true;
+    const cart=state.dossier.dossier.cart,tool=state.dossier.selectedTool,generation=state.generation,investigation=state.investigation;state.busy=true;
     try {
       let waiting=false,failed='';
       for(const [key,pending] of [...state.pending]) {
@@ -230,9 +231,9 @@
         if(!currentInvestigation(cart,generation,investigation))return;
         if(['complete','failed'].includes(result.request.state)){state.pending.delete(key);if(result.request.state==='failed')failed=result.request.message}else {waiting=true;pending.unconfirmed=result.request.state==='unconfirmed';}savePending();
       }
-      if(currentInvestigation(cart,generation,investigation)){await investigateCart(cart);if(generation===state.generation&&state.dossier?.dossier.cart===cart)message(failed||(waiting?'A solicitação segue sem confirmação. Nenhuma nova análise foi enviada.':'Resultado atualizado. Continuar a investigação exige acionar o botão novamente.'),failed?'error':'info')}
+      if(currentInvestigation(cart,generation,investigation)){await investigateCart(cart,tool);if(generation===state.generation&&state.dossier?.dossier.cart===cart)message(failed||(waiting?'A solicitação segue sem confirmação. Nenhuma nova análise foi enviada.':'Resultado atualizado. Continuar a investigação exige acionar o botão novamente.'),failed?'error':'info')}
     } catch(error) { if(currentInvestigation(cart,generation,investigation))message(error.message,'error'); }
-    finally {if(generation===state.generation){state.busy=false;if(state.dossier)renderCartReport()}}
+    finally {if(generation===state.generation){state.busy=false;if(state.dossier)renderCartReport();renderBaseControls();}}
   }
   document.addEventListener('click', event => {
     const button = event.target.closest('[data-agent]'); if (!button || button.disabled) return;
@@ -250,5 +251,16 @@
   });
   document.addEventListener('error',event=>{const img=event.target;if(img?.matches?.('img[data-agent-photo]')){img.hidden=true;const fallback=img.parentElement.querySelector('.agent-photo-failure');if(fallback)fallback.hidden=false;}},true);
   document.addEventListener('vammo:logout', () => { state.generation++; state.investigation++; state.data = null; state.report = null; state.dossier = null; state.pendingCart = null; state.pending.clear();try{sessionStorage.removeItem('vammo_agent_pending');}catch(_){} state.busy = false; state.loading = null; state.authRendered = false; $('agent-content').hidden = true; $('agent-auth').hidden = false; $('agent-alerts').replaceChildren(); $('agent-report').replaceChildren(); $('agent-report').hidden = true; $('agent-cart-report').hidden = true; if ($('agent-dialog').open) $('agent-dialog').close(); });
-  window.VammoAgent = { refresh, render, scan, investigate, investigateCart, renderTools, changeBase() { state.investigation++; state.dossier = null; state.report = null; $('agent-report').hidden = true; $('agent-cart-report').hidden = true; render(); renderCatalog(); }, saveSettings };
+  async function runInvestigation(cart,tool,checkOnly=false) {
+    if(state.busy)throw new Error('Já há uma investigação em andamento. Aguarde o resultado antes de iniciar outra.');
+    const credential=VammoPhones.credential();
+    await investigateCart(cart,tool);
+    if(credential!==VammoPhones.credential())throw new Error('Sua conta mudou. Solicite a investigação novamente.');
+    if(!state.dossier||state.dossier.dossier.cart!==cart)throw new Error('Não foi possível abrir a investigação deste carrinho. Atualize a consulta.');
+    if(checkOnly)await refreshAnalysis();else await analyzeCart();
+    if($('agent-message').dataset.state==='error')throw new Error($('agent-message').textContent);
+    return {pending:[...state.pending.values()].some(item=>item.cart===cart)};
+  }
+  function openPhone(id){showPanel('frota');return VammoPhones.refresh().then(()=>{$('phones-search').value=String(id||'');VammoPhones.render();if($('panel-frota').classList.contains('active')&&(!$('iago-chat')||$('iago-chat').hidden))$('phones-search').focus({preventScroll:true});});}
+  window.VammoAgent = { refresh, render, scan, investigate, investigateCart,runInvestigation,openPhone,pendingFor:cart=>[...state.pending.values()].some(item=>item.cart===cart),renderTools, changeBase() { state.investigation++; state.dossier = null; state.report = null; $('agent-report').hidden = true; $('agent-cart-report').hidden = true; render(); renderCatalog(); }, saveSettings };
 })();

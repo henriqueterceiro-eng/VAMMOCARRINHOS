@@ -2,7 +2,7 @@ const fs=require('node:fs'),vm=require('node:vm'),crypto=require('node:crypto');
 const clone=value=>value==null?value:JSON.parse(JSON.stringify(value));
 module.exports=function fixture(){
   const ctx=vm.createContext({console}),props=new Map([['OPENAI_API_KEY','fixture-secret-not-real'],['IAGO_BASE_CONTROLS_V1',JSON.stringify({Mooca:{ncEnabled:true}})]]),tables=new Map(),calls=[];let locked=false;
-  for(const name of ['PhonesDomain','AgentDomain','AgentStorage','AgentControls','AgentBilling','AgentVision','AgentManual','AgentApi'])vm.runInContext(fs.readFileSync('backend/presence/'+name+'.gs','utf8'),ctx);
+  for(const name of ['PhonesDomain','AgentDomain','AgentStorage','AgentControls','AgentBilling','AgentVision','AgentManual','AgentChat','AgentApi'])vm.runInContext(fs.readFileSync('backend/presence/'+name+'.gs','utf8'),ctx);
   const records=Array.from({length:14},(_,i)=>({id:'record-'+i,sourceHash:'source-'+i,base:'Mooca',carrinho:'MC 01',ts:new Date(Date.now()-(14-i)*3600000).toISOString(),tipo:i%2?'checkout':'checkin',ferramentas:{Alicate:{status:'ok'}},fotos:{sup:'https://drive.google.com/uc?id=abcdefghijklmnopqrstuvwxy'}}));
   const ncs=[{carrinho:'MC 01',ferramenta:'Alicate',motivo:'faltando',recId:'record-7',ts:records[7].ts}];
   const actor={sub:'qa-actor',email:'gestor@example.invalid',central:false,bases:['Mooca']};

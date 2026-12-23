@@ -2,9 +2,21 @@
 
 A central do app reúne alertas de celulares e investigações de ferramentas. Os endpoints `agent.*` usam a mesma verificação Google e o mesmo escopo de equipes da gestão de celulares. Não há envio de e-mail ou WhatsApp. O agente não altera vínculos Headwind, estoque, checklist ou NCs.
 
+## Conversa com o IAgo
+
+O avatar flutuante abre uma conversa em qualquer aba do gestor/líder. A rota autenticada `agent.chat` atende pedidos como “me mostre todas as NCs da minha base”, “investigue os celulares da minha base” e “onde se perdeu o Alicate no MC 01”. Quando há várias bases no acesso ou mais de uma ocorrência possível, o IAgo oferece as opções autorizadas para escolher. Não adivinha qual ferramenta ou medida o líder quis dizer.
+
+Listar NCs, conferir celulares, consultar fotos e ler análises salvas não executam inferência paga. A conferência de celulares usa as regras de alerta existentes e só atualiza os alertas da base pedida. A conversa fica em memória da página; logout e troca de conta descartam dados anteriores e respostas que chegarem tarde.
+
+Um pedido explícito de investigação, com NC e base já identificadas, pode iniciar um lote de até dois registros se a base estiver liberada e houver saldo. O chat usa as mesmas solicitações manuais, recibos, limites, bloqueios e conciliação financeira da central. A resposta aparece na conversa, sem obrigar o líder a navegar até o relatório. Abertura do chat, consulta de pendências, escolha de base e leitura de resultado não disparam análise paga. Pedidos sem confirmação oferecem consulta de status; não há repetição automática de inferência.
+
+Para falta de ferramenta, a âncora é a **primeira ocorrência ainda aberta** da NC, consolidando repetições do mesmo carrinho/ferramenta. O plano busca os registros imediatamente anteriores, inclui o registro da ocorrência quando disponível e retrocede nos próximos lotes até encontrar presença visual identificável. Registros posteriores não entram na seleção paga nem mudam o intervalo histórico. Reaparição posterior fica como observação separada para conferir eventual reposição.
+
+O servidor rejeita registros fora dessa janela antes de consultar o provedor. A data registrada da NC, uma ausência observada em foto e uma falta declarada no checklist são fontes distintas. Sem foto anterior identificável, o início permanece desconhecido. Ferramenta visível no próprio registro da NC gera divergência; avaria não gera uma data de perda por ausência. Datas inconsistentes bloqueiam a estimativa. A busca respeita o período de histórico disponível, de 90 dias por padrão.
+
 ## Liberação por base e consumo do piloto
 
-As análises de NCs começam **desativadas em todas as bases**, inclusive quando propriedades antigas de monitoramento ainda existem. Em **IAgo · Alertas → IAgo por base**, somente a gestão central pode ativar ou desativar NCs por base. Ativar uma base não inicia inferências e não libera as demais; cada análise continua exigindo o botão no carrinho. Alertas de celulares, consulta de localização, fotos e evidências salvas independem dessa liberação.
+As análises de NCs começam **desativadas em todas as bases**, inclusive quando propriedades antigas de monitoramento ainda existem. Em **IAgo · Alertas → IAgo por base**, somente a gestão central pode ativar ou desativar NCs por base. Ativar uma base não inicia inferências e não libera as demais; cada lote exige um pedido do líder no chat ou o botão no carrinho. Alertas de celulares, consulta de localização, fotos e evidências salvas independem dessa liberação.
 
 `agent.base.settings` valida a identidade e a base no servidor, grava auditoria e persiste a liberação em `IAGO_BASE_CONTROLS_V1`. O servidor verifica a liberação antes de aceitar uma nova análise e novamente antes de reservar o custo. Desativar impede novos pedidos; um pedido já enviado pode concluir. Consultar recibos existentes continua permitido. O usuário solicitou manter NCs desligadas até os líderes completarem os carrinhos; não habilitar bases como parte de teste ou publicação.
 
@@ -50,7 +62,7 @@ Limites iniciais: bateria baixa até 20%, crítica até 5%, carga considerada re
 
 1. Configurar `OPENAI_API_KEY` nas propriedades do conector Apps Script. A chave nunca entra no HTML, no repositório ou nas respostas da API.
 2. O modelo inicial é `gpt-6.3-astra`, ajustável em `AGENT_OPENAI_MODEL`. A chave precisa de acesso ao modelo, leitura de modelos e escrita em Responses.
-3. Quando os carrinhos estiverem prontos e a gestão autorizar, liberar a base em **IAgo por base**. Abrir **Pendências → Investigar NC** e conferir o plano. Somente clicar em **Acionar IA para as NCs** inicia a análise paga; a liberação da base não dispara monitoramento automático.
+3. Quando os carrinhos estiverem prontos e a gestão autorizar, liberar a base em **IAgo por base**. Pedir a investigação ao chat do IAgo ou abrir **Pendências → Investigar NC** e conferir o plano. O pedido de investigação identificado no chat ou o botão **Acionar IA para as NCs** inicia o lote pago; a liberação da base não dispara monitoramento automático.
 4. Conferir o resultado com o líder e solicitar outro lote somente se as evidências continuarem insuficientes. A conclusão mostra registros efetivamente analisados e não representa uma revisão integral do histórico.
 
 Antes de inferir, o servidor consulta `GET /v1/models/{modelo}`. Essa consulta não envia fotos nem gera análise paga: valida chave/acesso ao modelo, sem comprovar saldo ou cota de inferência. O limite manual fica em `AGENT_MANUAL_DAILY_LIMIT` (dez por padrão, entre 1 e 100); `AGENT_LOOKBACK_DAYS` e `AGENT_ALERT_SETTINGS` continuam disponíveis. Não é necessário ativar as antigas propriedades `AGENT_ENABLED` ou `AGENT_VISION_ENABLED`.

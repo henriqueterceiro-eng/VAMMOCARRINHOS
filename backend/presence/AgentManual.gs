@@ -33,9 +33,13 @@ function agentManualDispatch_(request,actor,records,store,cfg,cart,base) {
   if(request._action==='agent.cart.status')PhonesDomain.fail('NOT_FOUND','Esta solicitação não foi encontrada para sua conta.');
   iagoRequireNc_(base);
   var ncs=agentOpenCartNCs_(cart).filter(function(nc){return AgentDomain.cart(nc.carrinho)===cart;});
+  var selectedTool=String(request.tool||'');if(selectedTool)ncs=ncs.filter(function(nc){return nc.ferramenta===selectedTool;});
   if(!ncs.length)PhonesDomain.fail('NO_OPEN_NC','Este carrinho não tem NC aberta. A consulta do histórico continua disponível sem acionar a IA.');
   var record=records.find(function(r){return r.id===request.recordId;});
   if(!record||record.integrityIssue||record.sourceHash!==request.sourceHash||!Object.keys(record.ferramentas||{}).length||!['sup','inf','elv'].some(function(slot){return !!rPhoto(record,slot);}))PhonesDomain.fail('SOURCE_CHANGED','O registro ou suas fotos mudaram. Atualize o histórico antes de acionar a IA.');
+  var facts=agentFacts_(records,store,cfg),beforeNC=ncs.some(function(nc){var anchor=AgentDomain.ncAnchor(records,nc);return anchor&&nc.motivo==='faltando'&&record.ferramentas[nc.ferramenta]&&Date.parse(record.ts)<=anchor.at;});
+  var candidates=AgentDomain.investigationCandidates(records,facts,ncs,records.length);
+  if(!beforeNC||!facts[record.id]&&!candidates.some(function(candidate){return candidate.id===record.id;}))PhonesDomain.fail('OUTSIDE_NC_WINDOW','Este registro não faz parte da busca anterior à NC. Atualize a investigação para conferir os registros elegíveis.');
   function rPhoto(r,slot){return typeof r.fotos?.[slot]==='string'&&r.fotos[slot].trim();}
   agentCheckVisionConfiguration_();
   var analysisKey=agentAnalysisKey_(record,cfg),claimed=agentWithLock_(function(){

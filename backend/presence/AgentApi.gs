@@ -2,14 +2,17 @@ function agentScopedRecords_(source, actor, selectedBase) {
   if (selectedBase && !PhonesDomain.canSee(actor, selectedBase)) PhonesDomain.fail('FORBIDDEN', 'Você não tem acesso a esta equipe.');
   return source.records.filter(function (record) { return PhonesDomain.canSee(actor, record.base) && (!selectedBase || record.base === selectedBase); });
 }
-function agentScanPhones_(actor) {
+function agentInvestigatePhones_(actor,selectedBase) {
+  if(selectedBase&&!PhonesDomain.canSee(actor,selectedBase))PhonesDomain.fail('FORBIDDEN','Esta base não está no seu acesso.');
   var directory = phonesDirectory_(), repository = phonesRepository_(), gateway = phonesGateway_(directory.people);
   var records = repository.records();
   var devices = gateway.list().map(function (raw) { return PhonesDomain.view(raw, records[String(raw.id)]); });
-  var alerts = AgentDomain.phoneAlerts(devices, directory.people, Date.now(), agentConfig_().limits).filter(function (alert) { return PhonesDomain.canSee(actor, alert.base); });
-  agentSyncAlerts_('phones', alerts, function (base) { return PhonesDomain.canSee(actor, base); });
-  return alerts.length;
+  function permitted(base){return PhonesDomain.canSee(actor,base)&&(!selectedBase||selectedBase===base);}
+  var alerts = AgentDomain.phoneAlerts(devices, directory.people, Date.now(), agentConfig_().limits).filter(function (alert) { return permitted(alert.base); });
+  agentSyncAlerts_('phones', alerts, permitted);
+  return {devices:devices.filter(function(device){return permitted(device.base);}).length,devicesWithAlerts:Object.keys(alerts.reduce(function(out,alert){out[alert.entityId]=true;return out;},{})).length,alerts:alerts,checkedAt:new Date().toISOString()};
 }
+function agentScanPhones_(actor){return agentInvestigatePhones_(actor,'').alerts.length;}
 function agentToolAlerts_(source, facts) {
   var alerts = [], now = Date.now(), wait = agentConfig_().limits.photoWaitHours * 3600000, latest = {}, groups = {};
   source.records.forEach(function (record) {
@@ -60,6 +63,7 @@ function agentDispatch_(request) {
     var actor = phonesActor_(request.credential), action = request._action, selectedBase = String(request.base || '');
     if (selectedBase && !PhonesDomain.canSee(actor, selectedBase)) PhonesDomain.fail('FORBIDDEN', 'Você não tem acesso a esta equipe.');
     if(action==='agent.base.settings')return iagoSaveBase_(actor,request);
+    if(action==='agent.chat')return agentChat_(request,actor);
     if (action === 'agent.settings') {
       if (!actor.central) PhonesDomain.fail('FORBIDDEN', 'Somente a gestão central altera os limites do agente.');
       var limits = AgentDomain.settings(request.limits);
@@ -97,10 +101,12 @@ function agentDispatch_(request) {
       if(action!=='agent.cart')return agentManualDispatch_(request,actor,cartRecords,store,cfg,target,targetBase);
       var cartFacts = agentFacts_(cartRecords, store, cfg), ncs = [], ncWarning = '';
       try { ncs = agentOpenCartNCs_(target); } catch (_) { ncWarning = 'Não foi possível consultar as pendências abertas. Esta investigação está incompleta.'; }
+      var selectedTool=String(request.tool||'');
+      if(selectedTool&&!ncs.some(function(nc){return nc.ferramenta===selectedTool;}))PhonesDomain.fail('NO_OPEN_NC','Não há NC aberta desta ferramenta neste carrinho.');
       if (!cartRecords.length && !source.cartBases?.[target] && !ncs.length && !ncWarning) PhonesDomain.fail('NOT_FOUND', 'Não há cadastro, pendências ou histórico deste carrinho nas fontes consultadas.');
       var cartAlerts = agentToolAlerts_({ records: cartRecords }, cartFacts);
       var dossier = AgentDomain.investigateCart(cartRecords, cartFacts, target, ncs, cartAlerts);
-      return { ok: true, dossier: dossier, analysisPlan:agentManualPlan_(cartRecords,cartFacts,ncWarning?[]:ncs,cfg,targetBase),base: targetBase, ncWarning: ncWarning, lookbackDays: cfg.lookbackDays, config: agentPublicConfig_(actor) };
+      return { ok: true, dossier: dossier, analysisPlan:agentManualPlan_(cartRecords,cartFacts,ncWarning?[]:ncs.filter(function(nc){return !selectedTool||nc.ferramenta===selectedTool;}),cfg,targetBase),selectedTool:selectedTool,base: targetBase, ncWarning: ncWarning, lookbackDays: cfg.lookbackDays, config: agentPublicConfig_(actor) };
     }
     if (action === 'agent.investigate' || action === 'agent.queue') {
       var cart = AgentDomain.cart(request.cart), scoped = records.filter(function (record) { return record.carrinho === cart; });
@@ -108,7 +114,7 @@ function agentDispatch_(request) {
       var tool = String(request.tool || '');
       if (!scoped.some(function (record) { return Object.prototype.hasOwnProperty.call(record.ferramentas, tool); })) PhonesDomain.fail('INVALID_TOOL', 'Selecione uma ferramenta presente no histórico deste carrinho.');
       if (action === 'agent.queue') return { ok: true, queued: agentQueue_(scoped, true), config: agentPublicConfig_(actor) };
-      var facts = agentFacts_(scoped, store, cfg), report = AgentDomain.investigate(scoped, facts, cart, tool);
+      var facts = agentFacts_(scoped, store, cfg),openNC=agentOpenCartNCs_(cart).find(function(nc){return nc.ferramenta===tool;}),report = openNC?AgentDomain.investigateNc(scoped,facts,openNC):AgentDomain.investigate(scoped, facts, cart, tool);
       return { ok: true, report: report, coverage: { records: scoped.length, analyzed: Object.keys(facts).length, lookbackDays: source.lookbackDays }, sourceWarnings: source.malformed + source.timestampConflicts };
     }
     if (action === 'agent.list') {
