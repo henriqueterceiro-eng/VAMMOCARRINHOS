@@ -16,8 +16,7 @@
   async function load() {
     const generation = context.generation;
     if (!VammoPhones.credential()) {
-      frame('<p>Confirme sua conta para conferir e resolver as ocorrências deste carrinho.</p><div id="ncl-google"></div>');
-      VammoPhones.authorize(body.querySelector('#ncl-google'), load); return;
+      VammoPhones.authorize(body, load); return;
     }
     frame('<p>Conferindo as ocorrências e o estoque da base…</p>');
     const data = await VammoNCFlow.refresh();

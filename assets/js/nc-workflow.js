@@ -46,18 +46,18 @@
   function button(label,kind,id='',extra=''){return '<button type="button" data-ncf="'+kind+'" data-id="'+esc(id)+'" '+extra+'>'+esc(label)+'</button>'}
   function message(text,error=false){document.querySelectorAll('.ncf-status').forEach(node=>{node.textContent=text;node.dataset.error=String(error)})}
   async function api(action,payload={}){
-    const token=credential();if(!token)throw Object.assign(new Error('Confirme sua conta para acessar solicitações e recebimentos.'),{code:'AUTH_REQUIRED'});
+    const token=credential();if(!token){if(!mechanic)window.VammoSession?.requireLogin();throw Object.assign(new Error('Confirme sua conta para acessar solicitações e recebimentos.'),{code:'AUTH_REQUIRED'});}
     if(getConfig().webhookUrl!==DEFAULT_WEBHOOK_URL)throw Object.assign(new Error('O servidor de recebimentos difere da integração oficial. Restaure a configuração do app antes de continuar.'),{code:'UNTRUSTED_SERVER'});
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),45000);
     try{const response=await fetch(getConfig().webhookUrl,{method:'POST',credentials:'omit',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({...payload,_action:'ncFlow.'+action,credential:token,audience:mechanic?'mechanic':'leader'}),signal:controller.signal});
-      if(!response.ok)throw new Error('O servidor não respondeu. Tente atualizar a consulta.');
+      if(!response.ok)throw Object.assign(new Error('O servidor não respondeu. Tente atualizar a consulta.'),{code:response.status===401?'AUTH_REQUIRED':response.status===403?'FORBIDDEN':'SERVICE_UNAVAILABLE'});
       const result=await response.json();if(!result.ok)throw Object.assign(new Error(result.error?.message||'A consulta não foi concluída.'),{code:result.error?.code});return result;
-    }catch(error){if(error.name==='AbortError')throw new Error('A confirmação demorou. Atualize a consulta antes de repetir a etapa.');if(error instanceof TypeError)throw new Error('Sem conexão com o servidor. A etapa só será confirmada quando a conexão voltar.');throw error;
+    }catch(error){if(!mechanic&&error.code==='AUTH_REQUIRED')window.VammoSession?.reject(token);if(error.name==='AbortError')throw new Error('A confirmação demorou. Atualize a consulta antes de repetir a etapa.');if(error instanceof TypeError)throw new Error('Sem conexão com o servidor. A etapa só será confirmada quando a conexão voltar.');throw error;
     }finally{clearTimeout(timer)}
   }
   function auth(root){
+    if(!mechanic){VammoPhones.authorize(root,refresh);return;}
     root.innerHTML='<h2>Confirme sua conta</h2><p>Solicitar e aceitar uma entrega exige identificar quem recebeu.</p><div class="ncf-google"></div><p class="ncf-status" role="status"></p>';
-    if(!mechanic){VammoPhones.authorize(root.querySelector('.ncf-google'),refresh);return;}
     google.accounts.id.initialize({client_id:GOOGLE_CLIENT_ID,callback:response=>{if(claims(response.credential)?.email!==getStoredUser()?.email){message('Use a mesma conta aberta no app.',true);return}setCredential(response.credential);refresh()}});
     google.accounts.id.renderButton(root.querySelector('.ncf-google'),{theme:'outline',size:'large'});
   }
@@ -93,7 +93,7 @@
       document.dispatchEvent(new Event('vammo:nc-updated'));
       message(kind==='found'?'Ferramenta encontrada registrada. A NC foi resolvida sem movimentar o estoque.':kind==='accept'?'Recebimento registrado. A ocorrência vinculada foi resolvida.':['deliver','deliverForNC'].includes(kind)?'Entrega registrada. A NC continua aberta até o aceite do colaborador.':'Etapa registrada.');return data;
     }catch(e){
-      if(e.code&&!['COMMIT_UNCONFIRMED','SERVICE_UNAVAILABLE','BUSY','AUTH_UNAVAILABLE'].includes(e.code)){state.pending.delete(key);state.pendingMeta.delete(key);savePending()}
+      if(e.code&&!['COMMIT_UNCONFIRMED','SERVICE_UNAVAILABLE','BUSY','AUTH_UNAVAILABLE','AUTH_REQUIRED'].includes(e.code)){state.pending.delete(key);state.pendingMeta.delete(key);savePending()}
       if(generation===state.generation){if(['STALE_ORDER','STALE_COUNT','NC_CHANGED'].includes(e.code))await refresh();message(e.message,true)}return false;
     }finally{if(generation===state.generation)state.busy=false;}
   }

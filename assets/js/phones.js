@@ -62,7 +62,7 @@
   }
   async function api(action, payload = {}) {
     const token = credential();
-    if (!token) { const error = new Error('Confirme sua conta Google para acessar os dados da equipe.'); error.code = 'AUTH_REQUIRED'; throw error; }
+    if (!token) { window.VammoSession?.requireLogin(); const error = new Error('Entre no sistema para acessar os dados da equipe.'); error.code = 'AUTH_REQUIRED'; throw error; }
     if (getConfig().presenceUrl !== DEFAULT_PRESENCE_URL) { const error = new Error('O servidor de celulares difere da integração oficial. Restaure a configuração do app antes de continuar.'); error.code = 'UNTRUSTED_SERVER'; throw error; }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), action === 'agent.cart.analyze' ? 180000 : 45000);
@@ -72,7 +72,7 @@
         headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
         body: JSON.stringify({ ...payload, _action: action, credential: token }), signal: controller.signal
       });
-      if (!response.ok) throw new Error('O serviço de celulares não respondeu. Tente novamente.');
+      if (!response.ok) throw Object.assign(new Error('O serviço de celulares não respondeu. Tente novamente.'), { code: response.status === 401 ? 'AUTH_REQUIRED' : response.status === 403 ? 'FORBIDDEN' : 'SERVICE_UNAVAILABLE' });
       const data = await response.json();
       if (data.ok !== true || !data.actor && action === 'phones.list' || action === 'phones.list' && !Array.isArray(data.devices)) {
         const error = new Error(data.error?.message || 'A gestão de celulares ainda não está disponível no servidor.');
@@ -80,6 +80,7 @@
       }
       return data;
     } catch (error) {
+      if (error.code === 'AUTH_REQUIRED') window.VammoSession?.reject(token);
       if(error.name==='AbortError'){const timeout=new Error('A consulta demorou além do esperado. Tente atualizar novamente.');timeout.code='REQUEST_TIMEOUT';throw timeout;}
       if(error instanceof TypeError){const network=new Error('Não foi possível conectar ao serviço de celulares. Confira a conexão e tente novamente.');network.code='NETWORK_UNAVAILABLE';throw network;}
       throw error;
@@ -90,22 +91,10 @@
     root.hidden = !text; root.textContent = text; root.dataset.state = type;
   }
   function authPrompt() {
-    $('phones-auth').hidden = false; $('phones-content').hidden = true;
-    if (state.authRendered || !window.google?.accounts?.id) return;
-    state.authRendered = true;
     authorize($('phones-google-button'), refresh);
   }
   function authorize(container, onSuccess) {
-    if (!container || !window.google?.accounts?.id) return false;
-    google.accounts.id.initialize({ client_id: GOOGLE_CLIENT_ID, hd: 'vammo.com', ux_mode: 'popup', auto_select: false,
-      callback: response => {
-        const profile = claims(response.credential || '');
-        if (profile?.email?.toLowerCase() !== getStoredAuth()?.email?.toLowerCase()) { message('Entre com a mesma conta que está aberta no gestor.', 'error'); return; }
-        setCredential(response.credential); onSuccess?.();
-      } });
-    container.replaceChildren();
-    google.accounts.id.renderButton(container, { theme: 'outline', size: 'large', text: 'continue_with', width: 280 });
-    return true;
+    return window.VammoSession?.requireLogin(onSuccess, container?.id || container?.closest('[id]')?.id || onSuccess) || false;
   }
   async function refresh(options = {}) {
     if (!$('phones-content')) return;
@@ -135,7 +124,7 @@
       } catch (error) {
         if (generation !== state.generation) return;
         state.error = error.message;
-        if (error.code === 'AUTH_REQUIRED') { clear(); authPrompt(); }
+        if (error.code === 'AUTH_REQUIRED') authPrompt();
         else message(state.loaded ? 'Não foi possível atualizar. Os dados abaixo são da última consulta confirmada. ' + error.message : error.message, 'error');
       } finally { if (generation === state.generation) { state.loading = null; if (button) button.disabled = false; } }
     })();

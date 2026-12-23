@@ -5329,47 +5329,107 @@ function showLoginInfo() {
   }
 }
 
+// A single Google client owns the entry screen and every management module.
+// Renewing identity never replays an operation (stock, device changes or paid AI).
+let _googleAuthReady = false, _googleAuthStarting = false, _loginAttempt = 0;
+let _sessionGateOpen = false, _sessionFocus = null, _sessionOwner = '';
+const _sessionResumes = new Map(), _sessionDialogs = new Set();
+function requireSessionLogin(onSuccess, key = onSuccess) {
+  if (typeof onSuccess === 'function') _sessionResumes.set(key, onSuccess);
+  if (!_sessionGateOpen) {
+    _sessionGateOpen = true;
+    _sessionFocus = document.activeElement;
+    showLoginInfo();
+  }
+  // Native dialogs sit above fixed overlays. Keep their forms while returning
+  // focus to the one entry screen, then reopen them for the same account.
+  document.querySelectorAll('dialog[open]').forEach(dialog => { _sessionDialogs.add(dialog); dialog.close(); });
+  document.getElementById('login-gate').style.display = 'flex';
+  const layout = document.querySelector('.app-gestor .layout');
+  if (layout) layout.inert = true;
+  initGoogleAuthGate();
+  return true;
+}
+function rejectSessionCredential(token) {
+  const current = VammoPhones.credential();
+  // An old response must not expire a newer login.
+  if (current && current !== token) return;
+  VammoPhones.setCredential('');
+  requireSessionLogin();
+}
+window.VammoSession = { requireLogin: requireSessionLogin, reject: rejectSessionCredential };
+window.addEventListener('storage', event => {
+  if (event.key !== 'vammo_auth' || !_booted) return;
+  const email = getStoredAuth()?.email?.toLowerCase() || '';
+  if (email === _sessionOwner) return;
+  _sessionResumes.clear(); VammoPhones.clear(); requireSessionLogin();
+});
+
 function handleCredentialResponse(resp) {
   if (!resp?.credential) return;
-  VammoPhones.setCredential(resp.credential);
   const p = decodeJwt(resp.credential);
-  if (!p?.email) {
+  if (!p?.email || !(p.exp * 1000 > Date.now() + 10000)) {
     document.getElementById('login-status').innerHTML = '❌ Não consegui ler seu e-mail.';
     return;
   }
+  const attempt = ++_loginAttempt;
   // 1ª validação com lista local
   const v = isEmailAutorizado(p.email);
-  if (v.ok) { finalizaLogin(p); return; }
+  if (v.ok) { finalizaLogin(p, resp.credential); return; }
   // Não autorizou: pode ser que a lista de supervisores ainda não tinha sincronizado.
   // Busca do servidor e tenta de novo.
   document.getElementById('login-status').innerHTML = '⏳ Verificando autorização no servidor...';
   document.getElementById('login-status').style.color = '#aaa';
   syncAcessosFromGAS(() => {
+    if (attempt !== _loginAttempt) return;
     const v2 = isEmailAutorizado(p.email);
-    if (v2.ok) { finalizaLogin(p); return; }
+    if (v2.ok) { finalizaLogin(p, resp.credential); return; }
     const nega = () => {
+      if (attempt !== _loginAttempt) return;
       document.getElementById('login-status').innerHTML = `❌ ${v2.motivo}<br><span style="font-size:11px;color:#666;">(entrou como ${p.email})</span>`;
       document.getElementById('login-status').style.color = '#ef4444';
-      clearAuth();
+      if (!_booted) clearAuth();
     };
     // Último recurso: cadastro de coordenadores e gerência (aprovação de avarias dos celulares).
     document.getElementById('login-status').innerHTML = '⏳ Conferindo o cadastro de coordenadores e gerência...';
     VammoPhones.access(resp.credential).then(actor => {
+      if (attempt !== _loginAttempt) return;
       saveApprovalGrant(p.email, actor);
-      if (isEmailAutorizado(p.email).ok) finalizaLogin(p); else nega();
+      if (isEmailAutorizado(p.email).ok) finalizaLogin(p, resp.credential); else nega();
     }).catch(nega);
   });
 }
-function finalizaLogin(p) {
+function finalizaLogin(p, token) {
+  const previous = getStoredAuth();
+  const owner = _sessionOwner || previous?.email?.toLowerCase();
+  const changedAccount = owner && owner !== p.email.toLowerCase();
+  if (changedAccount) { _sessionResumes.clear(); VammoPhones.clear(); }
   saveAuth({ email: p.email, name: p.name || p.email, role: isSupervisor() ? 'supervisor' : 'gestor', base: _SUPERVISOR_BASE || 'all', ts: new Date().toISOString() });
+  VammoPhones.setCredential(token);
+  if (changedAccount) { location.reload(); return; }
+  _sessionOwner = p.email.toLowerCase();
   document.getElementById('login-gate').style.display = 'none';
+  _sessionGateOpen = false;
+  VammoUI.authenticated();
   bootApp();
+  _sessionDialogs.forEach(dialog => { if (dialog.isConnected && !dialog.open) dialog.showModal(); });
+  _sessionDialogs.clear();
+  if (_sessionFocus?.isConnected) _sessionFocus.focus({ preventScroll: true });
+  const resumes = [..._sessionResumes.values()]; _sessionResumes.clear();
+  setTimeout(() => {
+    if (VammoPhones.credential() !== token) return;
+    resumes.forEach(resume => { try { resume(); } catch (error) { console.error('Falha ao retomar consulta:', error); } });
+    document.dispatchEvent(new Event('vammo:authenticated'));
+  }, 0);
 }
 
 function initGoogleAuthGate(retry) {
   retry = retry || 0;
+  if (_googleAuthReady || (_googleAuthStarting && !retry)) return;
+  _googleAuthStarting = true;
   if (!window.google?.accounts?.id) {
     if (retry > 30) {
+      _googleAuthStarting = false;
       document.getElementById('login-status').innerHTML = '⚠️ Google Sign-In não carregou. Verifique sua conexão e recarregue.';
       return;
     }
@@ -5387,8 +5447,11 @@ function initGoogleAuthGate(retry) {
       document.getElementById('gsi-button-wrap'),
       { theme: 'filled_black', size: 'large', shape: 'pill', text: 'continue_with', width: 300 }
     );
+    _googleAuthReady = true;
+    _googleAuthStarting = false;
     document.getElementById('login-status').textContent = 'Use sua conta corporativa para continuar.';
   } catch (e) {
+    _googleAuthStarting = false;
     document.getElementById('login-status').innerHTML = '⚠️ Falha ao iniciar Google Sign-In.';
   }
 }
@@ -5401,14 +5464,15 @@ function logout() {
 }
 
 function checkAuthAndBoot() {
-  // 1) Tenta sessão local existente IMEDIATAMENTE (sem esperar GAS)
+  // A remembered display profile alone is not an authenticated session.
   const stored = getStoredAuth();
   if (stored?.email) {
     const v = isEmailAutorizado(stored.email);
     if (v.ok) {
       const expectedRole = isSupervisor() ? 'supervisor' : 'gestor';
       const expectedBase = isSupervisor() ? _SUPERVISOR_BASE : 'all';
-      if (stored.role === expectedRole && stored.base === expectedBase) {
+      if (stored.role === expectedRole && stored.base === expectedBase && VammoPhones.credential()) {
+        _sessionOwner = stored.email.toLowerCase();
         document.getElementById('login-gate').style.display = 'none';
         bootApp();
         // Atualiza acessos em background (não bloqueia)
@@ -5416,11 +5480,10 @@ function checkAuthAndBoot() {
         return;
       }
     }
-    clearAuth();
+    if (!v.ok || stored.role !== (isSupervisor() ? 'supervisor' : 'gestor') || stored.base !== (isSupervisor() ? _SUPERVISOR_BASE : 'all')) clearAuth();
   }
   // 2) Não logado: mostra tela de login NA HORA
-  showLoginInfo();
-  initGoogleAuthGate();
+  requireSessionLogin();
   // 3) Em paralelo, busca lista atualizada de acessos pra validar email do supervisor
   syncAcessosFromGAS(() => {});
 }

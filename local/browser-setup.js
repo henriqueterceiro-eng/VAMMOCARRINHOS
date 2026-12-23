@@ -30,7 +30,7 @@ async (page) => {
   });
   await page.route('https://accounts.google.com/**', route => {
     if (!route.request().url().includes('/gsi/client')) return route.abort();
-    return route.fulfill({ contentType: 'application/javascript', body: `window.google={accounts:{id:{initialize(o){window.__qaLogin=o.callback},renderButton(el){const b=document.createElement('button');b.textContent='Entrar para teste';b.onclick=()=>window.__qaLogin({credential:'x.'+btoa(JSON.stringify({email:'henrique.terceiro@vammo.com',name:'Pessoa de teste',sub:'qa-actor',hd:'vammo.com',email_verified:true,exp:Math.floor(Date.now()/1000)+3600}))+'.x'});el.appendChild(b)},disableAutoSelect(){},prompt(){}}}};` });
+    return route.fulfill({ contentType: 'application/javascript', body: `window.google={accounts:{id:{initialize(o){window.__qaGsiInitializations=(window.__qaGsiInitializations||0)+1;window.__qaLogin=o.callback},renderButton(el){const b=document.createElement('button');b.textContent='Entrar para teste';b.onclick=()=>window.__qaLogin({credential:'x.'+btoa(JSON.stringify({email:'henrique.terceiro@vammo.com',name:'Pessoa de teste',sub:'qa-actor',hd:'vammo.com',email_verified:true,exp:Math.floor(Date.now()/1000)+3600}))+'.x'});el.appendChild(b)},disableAutoSelect(){},prompt(){}}}};` });
   });
   await page.goto('http://127.0.0.1:8796/vammo_cart_gestor.html');
   await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });

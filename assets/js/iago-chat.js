@@ -10,7 +10,7 @@
   function busy(value,status='Consultando os registros…'){state.busy=value;form.querySelector('button').disabled=value;input.readOnly=value;base.disabled=value;panel.querySelectorAll('.iago-chat-actions button,.iago-chat-item button').forEach(item=>item.disabled=value);$('iago-chat-status').textContent=value?status:'';}
   function date(value){const parsed=new Date(value);return Number.isFinite(parsed.getTime())?parsed.toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'Data não confirmada';}
   function reset(){state.generation++;state.started=false;state.owner='';state.token='';state.context=null;log.replaceChildren();base.replaceChildren(node('option','Sua base'));base.firstChild.value='';input.value='';busy(false);}
-  function active(generation,token){if(generation!==state.generation)return false;if(token!==VammoPhones.credential()){reset();bubble('Sua conta mudou. Envie o pedido novamente.');return false;}return true;}
+  function active(generation,token){if(generation!==state.generation)return false;const current=VammoPhones.credential();if(token!==current){reset();if(current)bubble('Sua conta mudou. Envie o pedido novamente.');return false;}return true;}
   function configure(actor,reply){
     if(!actor||!Array.isArray(actor.bases))throw new Error('O IAgo não confirmou as bases do seu acesso.');
     if(state.owner&&state.owner!==actor.email){log.replaceChildren();state.context=null;}
@@ -42,9 +42,7 @@
     scroll();
   }
   function authenticate(){
-    const message=bubble('Confirme sua conta Vammo para consultar os dados da sua base.');const target=node('div');message.append(target);
-    const ready=VammoPhones.authorize(target,()=>{state.started=false;state.token=VammoPhones.credential();send('Olá, IAgo',{intent:'help'},true);});
-    if(!ready)actions(message).append(button('Tentar entrar',authenticate));
+    window.VammoSession.requireLogin();
   }
   async function send(text,choice=null,silent=false){
     if(state.busy)return;const credential=VammoPhones.credential();
@@ -72,6 +70,7 @@
   panel.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();close();}});
   base.addEventListener('change',()=>{state.generation++;state.context=null;log.replaceChildren();state.started=false;send('Olá, IAgo',{intent:'help'},true);});
   document.addEventListener('vammo:logout',()=>{reset();panel.hidden=true;launcher.setAttribute('aria-expanded','false');});
+  document.addEventListener('vammo:authenticated',()=>{if(!panel.hidden){reset();send('Olá, IAgo',{intent:'help'},true);}});
   window.visualViewport?.addEventListener('resize',viewport);window.addEventListener('resize',viewport);
   window.VammoIagoChat={open,close};
 })();

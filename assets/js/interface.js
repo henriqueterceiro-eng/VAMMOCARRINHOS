@@ -153,9 +153,9 @@
     }
     if (event.key !== 'Tab') return;
     const dialogs = [...document.querySelectorAll('.modal-ov, .lock-popup-ov, #login-gate')].filter(node => getComputedStyle(node).display !== 'none' && !node.classList.contains('hidden'));
-    const dialog = dialogs.at(-1);
+    const dialog = dialogs.find(node => node.id === 'login-gate') || dialogs.at(-1);
     if (!dialog) return;
-    const items = [...dialog.querySelectorAll('button:not([disabled]), input:not([hidden]), select, [tabindex="0"]')].filter(node => node.getClientRects().length);
+    const items = [...dialog.querySelectorAll('button:not([disabled]), input:not([hidden]), select, [tabindex="0"], iframe[src*="accounts.google.com"]')].filter(node => node.getClientRects().length);
     if (!items.length) return;
     if (event.shiftKey && (el === items[0] || !dialog.contains(el))) { event.preventDefault(); items.at(-1).focus(); }
     else if (!event.shiftKey && (el === items.at(-1) || !dialog.contains(el))) { event.preventDefault(); items[0].focus(); }

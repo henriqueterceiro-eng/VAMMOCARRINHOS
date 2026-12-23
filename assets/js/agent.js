@@ -9,7 +9,6 @@
   function date(value) { return value ? new Date(value).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'Sem evidência anterior'; }
   function message(text, type = 'info') { $('agent-message').textContent = text; $('agent-message').hidden = !text; $('agent-message').dataset.state = type; }
   function auth() {
-    $('agent-auth').hidden = false; $('agent-content').hidden = true;
     if (!state.authRendered) state.authRendered = VammoPhones.authorize($('agent-google-button'), () => { state.authRendered = false; refresh().then(() => { if (state.pendingCart) investigateCart(state.pendingCart); }); });
   }
   async function refresh() {
