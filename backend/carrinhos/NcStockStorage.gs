@@ -86,6 +86,30 @@ function ncFlowLoad_() {
   state.events.forEach(function(event){if(event.kind==='damage'&&event.photo){var nc=state.ncs.find(function(n){return NcStockDomain.ncKey(n)===event.ncKey;});if(nc)nc.photo=event.photo;}});
   return { book:book, state:state, stock:stock, incidents:incidents, journal:journal, positions:positions, episodeRows:episodeRows, warnings:warnings };
 }
+// First line of a Google API failure: HTTP code, status, reason and message, without the request.
+function ncFlowGoogleReason_(response) {
+  var code = 0, text = '';
+  try { code = response.getResponseCode(); } catch (_) {}
+  try { text = String(response.getContentText() || ''); } catch (_) {}
+  var parts = ['HTTP ' + code];
+  try {
+    var error = JSON.parse(text).error || {};
+    if (error.status) parts.push(String(error.status));
+    (error.details || []).forEach(function (detail) { if (detail && detail.reason && parts.indexOf(String(detail.reason)) < 0) parts.push(String(detail.reason)); });
+    if (error.message) parts.push(String(error.message));
+  } catch (_) { if (text) parts.push(text); }
+  return parts.join(' ').split('\n')[0].slice(0, 240);
+}
+// Read-only check that this project may call the Sheets API, as the NC writes do. Cached for one minute.
+function ncFlowSheetsApi_() {
+  var cache = CacheService.getScriptCache(), cached = cache.get('nc_flow_sheets_api_v1');
+  if (cached) return cached;
+  var response = UrlFetchApp.fetch('https://sheets.googleapis.com/v4/spreadsheets/' + getSheet().getId() + '?fields=spreadsheetId', { headers:{Authorization:'Bearer ' + ScriptApp.getOAuthToken()}, muteHttpExceptions:true });
+  var result = response.getResponseCode() === 200 ? 'ok' : ncFlowGoogleReason_(response).split(' ').slice(0, 4).join(' ');
+  // A failure is kept only briefly, so a publication that just enabled the API sees the change.
+  cache.put('nc_flow_sheets_api_v1', result, result === 'ok' ? 60 : 5);
+  return result;
+}
 function ncFlowCell_(value) { return { userEnteredValue: typeof value === 'number' ? { numberValue:value } : { stringValue:String(value == null ? '' : value) } }; }
 function ncFlowInbox_(actor){
   if(actor.role!=='mechanic')ncFlowFail_('FORBIDDEN','A caixa de recebimentos pertence ao colaborador.');
@@ -138,6 +162,11 @@ function ncFlowCommit_(store, execution, actor, command) {
   var journalId = sheetId(store.journal, 'NC_Fluxo', ['Operacao','Registrado_Em','Conteudo_JSON']);
   requests.push({ appendCells:{sheetId:journalId,rows:[{values:[key,entry.event.at,encoded].map(ncFlowCell_)}],fields:'userEnteredValue'} });
   var response = UrlFetchApp.fetch('https://sheets.googleapis.com/v4/spreadsheets/' + store.book.getId() + ':batchUpdate', { method:'post', contentType:'application/json', headers:{Authorization:'Bearer ' + ScriptApp.getOAuthToken()}, payload:JSON.stringify({requests:requests}), muteHttpExceptions:true });
-  if (response.getResponseCode() !== 200) ncFlowFail_('COMMIT_UNCONFIRMED', 'Não foi possível confirmar a gravação. Atualize a consulta; repetir a mesma etapa preserva o registro original.');
+  if (response.getResponseCode() !== 200) {
+    // Keep Google's own reason: a bare "not confirmed" hid for days that no NC operation was being written.
+    var reason = ncFlowGoogleReason_(response);
+    console.error('NC_Fluxo: gravação recusada pelo Google Sheets: ' + reason);
+    ncFlowFail_('COMMIT_UNCONFIRMED', 'Não foi possível confirmar a gravação. Atualize a consulta; repetir a mesma etapa preserva o registro original. Motivo informado pelo Google: ' + reason);
+  }
   var inboxCache=CacheService.getScriptCache();if(inboxCache.remove)inboxCache.remove('nc_flow_inbox_orders_v1');
 }

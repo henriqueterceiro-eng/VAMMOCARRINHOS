@@ -13,13 +13,13 @@ const hashes=data=>Object.fromEntries(data.files.map(file=>[file.name+'|'+file.t
 if(JSON.stringify(hashes(baseline))!==JSON.stringify(hashes(remote)))throw new Error('O código do servidor mudou. Atualize a base e revise antes de publicar.');
 const files=await carrinhosBundle(remote),previous=await api('/deployments/'+deploymentId),release=process.argv.includes('--release');
 if(!previous.deploymentConfig?.versionNumber||!previous.entryPoints?.some(entry=>entry.entryPointType==='WEB_APP'))throw new Error('O destino não é a implantação fixa do app.');
-const report={target:'Vammo Carrinhos',previousVersion:previous.deploymentConfig.versionNumber,bundleHash:hash(JSON.stringify(files)),files:files.map(file=>({name:file.name,bytes:Buffer.byteLength(file.source)})),release};
+const report={target:'Vammo Carrinhos',previousVersion:previous.deploymentConfig.versionNumber,bundleHash:hash(JSON.stringify(files)),files:files.map(file=>({name:file.name,bytes:Buffer.byteLength(file.source)})),notes:files.notes||[],release};
 console.log(JSON.stringify(report,null,2));
 if(!release)process.exit(0);
 const backup='local/carrinhos-remote/release-backup';await fs.mkdir(backup,{recursive:true});
 await fs.writeFile(backup+'/content.json',JSON.stringify(remote));await fs.writeFile(backup+'/deployment.json',JSON.stringify(previous));
 await api('/content','PUT',{files});
-const version=await api('/versions','POST',{description:'Carrinhos: reposição com aceite, estoque atômico e histórico auditável'});
+const version=await api('/versions','POST',{description:'Carrinhos: NC volta a gravar (serviço do Google Sheets declarado) e a falha mostra o motivo do Google'});
 try{
   await api('/deployments/'+deploymentId,'PUT',{deploymentConfig:{...previous.deploymentConfig,versionNumber:version.versionNumber,description:'Gestão de carrinhos · '+new Date().toISOString().slice(0,10)}});
   const base='https://script.google.com/macros/s/'+deploymentId+'/exec';
@@ -30,10 +30,16 @@ try{
     if(attempt<5)await new Promise(resolve=>setTimeout(resolve,3000));
   }
   if(health.ok!==true||health.atomic!==true||health.legacyStockWrites!==false||health.toolPhotoRequired!==true||health.automaticMissingRequests!==true||health.leaderResolution!==true||health.mechanicInbox!==true)throw new Error('O servidor não confirmou o fluxo com foto, reposição pelo líder e aviso ao mecânico.');
+  // Every NC write goes through the Sheets API: a release that cannot call it records nothing (28/12/2026).
+  for(let attempt=0;attempt<10&&health.sheetsApi!=='ok';attempt++){
+    await new Promise(resolve=>setTimeout(resolve,10000));
+    health=await(await fetch(base+'?action=ncFlow.health')).json();
+  }
+  if(health.sheetsApi!=='ok')throw new Error('O servidor não consegue chamar a API do Google Sheets, então nenhuma etapa de NC seria gravada. Resposta do Google: '+health.sheetsApi);
   const denied=await(await fetch(base,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({_action:'ncFlow.list',credential:''})})).json();
   if(denied.error?.code!=='AUTH_REQUIRED')throw new Error('A autenticação não foi confirmada.');
   const old=await(await fetch(base+'?action=reporNC')).json();
   if(old.code!=='RECEIPT_REQUIRED')throw new Error('O atalho antigo de NC continua disponível.');
-  const result={...report,version:version.versionNumber,authRequired:true,legacyWritesBlocked:true,productionTestWrites:0};
+  const result={...report,version:version.versionNumber,authRequired:true,legacyWritesBlocked:true,sheetsApi:health.sheetsApi,productionTestWrites:0};
   await fs.writeFile(backup+'/result.json',JSON.stringify(result,null,2));console.log(JSON.stringify(result));
 }catch(error){await api('/deployments/'+deploymentId,'PUT',{deploymentConfig:previous.deploymentConfig});throw new Error('A implantação foi revertida: '+error.message);}

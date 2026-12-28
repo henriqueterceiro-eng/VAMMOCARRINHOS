@@ -60,7 +60,11 @@ function ncFlowBlocked_(action) {
 function doGet(e) {
   var p = e && e.parameter || {}, action = p.action || '';
   if (ncFlowBlocked_(action)) return out({ ok: false, error: 'Use a reposição com aceite ou a conferência com aprovação no app atualizado.', code: 'RECEIPT_REQUIRED' }, p.callback);
-  if (action === 'ncFlow.health') return out({ ok: true, version: 4, leaderResolution:true,mechanicInbox:true,foundResolution:true,toolPhotoRequired:true,automaticMissingRequests:true,authenticated: true, atomic: true, legacyStockWrites: false }, p.callback);
+  if (action === 'ncFlow.health') {
+    // The NC writes depend on the Sheets API: report whether this project may call it, never hide the reason.
+    var sheetsApi; try { sheetsApi = ncFlowSheetsApi_(); } catch (error) { sheetsApi = 'erro ' + String(error && error.message || error).split('\n')[0].slice(0, 120); }
+    return out({ ok: true, version: 5, leaderResolution:true,mechanicInbox:true,foundResolution:true,toolPhotoRequired:true,automaticMissingRequests:true,authenticated: true, atomic: true, legacyStockWrites: false, sheetsApi: sheetsApi }, p.callback);
+  }
   if (action.indexOf('ncFlow.') === 0) return out({ ok: false, error: { code: 'AUTH_REQUIRED', message: 'Confirme sua conta no app atualizado.' } }, p.callback);
   return ncLegacyDoGet_(e);
 }

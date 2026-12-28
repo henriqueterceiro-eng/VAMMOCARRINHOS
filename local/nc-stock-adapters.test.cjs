@@ -1,16 +1,18 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),crypto=require('node:crypto');
 const tool='Alicate de corte',mec={email:'pedro.test@vammo.com',bases:['Mooca'],role:'mechanic'},leader={email:'lider.test@vammo.com',bases:['Mooca'],role:'leader'};
 const photo='data:image/jpeg;base64,'+Buffer.from([255,216,255,...Array(100).fill(0)]).toString('base64');
-let tables,ctx,seq,batches,failBatch,lockAvailable,locked,loseResponse;
+let tables,ctx,seq,batches,failBatch,lockAvailable,locked,loseResponse,sheetsRead;
+// What Google answers when the Sheets API is disabled for the calling project.
+const googleDisabled=()=>({getResponseCode:()=>403,getContentText:()=>JSON.stringify({error:{code:403,status:'PERMISSION_DENIED',message:'Google Sheets API has not been used in project 123456789 before or it is disabled.\nEnable it by visiting the console.',details:[{'@type':'type.googleapis.com/google.rpc.ErrorInfo',reason:'SERVICE_DISABLED'}]}})});
 const clone=v=>JSON.parse(JSON.stringify(v));
 function setup(){
-  seq=0;batches=[];failBatch=false;lockAvailable=true;locked=false;loseResponse=false;
+  seq=0;batches=[];failBatch=false;lockAvailable=true;locked=false;loseResponse=false;sheetsRead=()=>({getResponseCode:()=>200,getContentText:()=>'{"spreadsheetId":"test-book"}'});
   tables=[{id:1,name:'Estoque',rows:[['Base','Ferramenta','Quantidade','Atualizado_TS'],['Mooca',tool,3,'']]},{id:2,name:'Carrinhos',rows:[['Nome','Base'],['MC 03','Mooca']]},{id:3,name:'Nao_Conformidades',rows:[['Registro_ID','Ferramenta','Motivo','Carrinho','Mecanico','Turno','Timestamp','Reposta_TS','Reposta_Por'],['record1',tool,'faltando','MC 03',mec.email,'T1','2026-12-20T08:00:00Z','','']]}];
   function tab(t){return {getSheetId:()=>t.id,getLastRow:()=>t.rows.length,rowForId:id=>t.rows.findIndex(row=>row[0]===id)+1,getRange:(row,col,count=1,width=1)=>({getValues:()=>clone(t.rows.slice(row-1,row-1+count).map(r=>r.slice(col-1,col-1+width))),setValue:value=>{t.rows[row-1][col-1]=value;}}),getDataRange:()=>({getValues:()=>clone(t.rows)})}}
   const book={getId:()=> 'test-book',getSheetByName:name=>{const t=tables.find(t=>t.name===name);return t?tab(t):null},getSheets:()=>tables.map(tab)};
   const atomicBatch=options=>{
     assert.equal(locked,true,'commit must hold the same script lock as checklist writes');
-    const req=JSON.parse(options.payload).requests;batches.push(req);if(failBatch)return {getResponseCode:()=>503};
+    const req=JSON.parse(options.payload).requests;batches.push(req);if(failBatch)return failBatch===true?{getResponseCode:()=>503}:failBatch();
     const pending=clone(tables);
     const values=row=>row.values.map(c=>c.userEnteredValue.numberValue??c.userEnteredValue.stringValue);
     for(const r of req){
@@ -23,7 +25,7 @@ function setup(){
   ctx=vm.createContext({console,Date,Math,Number,JSON,NC_AUTH_BASES:['Mooca','Osasco','SBC','São Mateus','Campinas'],getSheet:()=>book,
     cartLabel_:v=>String(v).toUpperCase().replace(/^(MC|OC|SC|SM|CP)[\s_-]*0*(\d+)$/,(_,p,n)=>p+' '+n.padStart(2,'0')),
     normCart_:v=>String(v).toUpperCase().replace(/\s/g,''),
-    ncAuthHash_:v=>crypto.createHash('sha256').update(v).digest('hex'),ScriptApp:{getOAuthToken:()=> 'test-token'},UrlFetchApp:{fetch:(_url,options)=>atomicBatch(options)},
+    ncAuthHash_:v=>crypto.createHash('sha256').update(v).digest('hex'),ScriptApp:{getOAuthToken:()=> 'test-token'},UrlFetchApp:{fetch:(url,options)=>/\?fields=spreadsheetId$/.test(url)?sheetsRead():atomicBatch(options)},
     linhaDoId_:(sheet,id)=>sheet.rowForId(id),
     out:v=>v,CacheService:{getScriptCache:()=>({get:()=>null,put:()=>{}})},LockService:{getScriptLock:()=>({tryLock:()=>{if(lockAvailable)locked=true;return lockAvailable},releaseLock:()=>{locked=false}})},
     ncLegacyDoGet_:()=>({legacy:true}),ncLegacyDoPost_:()=>({legacy:true})});
@@ -44,6 +46,8 @@ test('busy locks stop all writes',()=>{lockAvailable=false;assert.equal(list().e
 test('request and reservation survive reload without changing stock',()=>{const o=step('reserve',request()).result;assert.equal(list().orders[0].status,'reserved');assert.equal(list().inventory.Mooca[0].available,2);assert.equal(list().inventory.Mooca[0].physical,3);assert.equal(o.version,2)});
 test('delivery commits debit and receipt together in one batch',()=>{const o=delivered(),batch=batches.at(-1);assert.equal(o.status,'delivered');assert.equal(list().inventory.Mooca[0].physical,2);assert.ok(batch.some(r=>r.updateCells?.start.sheetId===1));assert.ok(batch.some(r=>r.appendCells));assert.equal(tables[2].rows[1][7],'')});
 test('failed atomic write changes neither stock nor order status',()=>{const o=step('reserve',request()).result,before=JSON.stringify(tables);failBatch=true;assert.throws(()=>step('deliver',o,{physicalConfirmed:true}),e=>e.code==='COMMIT_UNCONFIRMED');assert.equal(JSON.stringify(tables),before);assert.equal(list().orders[0].status,'reserved')});
+test('a write refused by Google tells Google\'s reason instead of only "not confirmed"',()=>{const o=step('reserve',request()).result,before=JSON.stringify(tables);failBatch=googleDisabled;assert.throws(()=>step('deliver',o,{physicalConfirmed:true}),e=>e.code==='COMMIT_UNCONFIRMED'&&e.message.includes('Motivo informado pelo Google: HTTP 403 PERMISSION_DENIED SERVICE_DISABLED Google Sheets API has not been used')&&!e.message.includes('Enable it'));assert.equal(JSON.stringify(tables),before)});
+test('health says whether the project may call the Sheets API, without the project number',()=>{assert.equal(ctx.doGet({parameter:{action:'ncFlow.health'}}).sheetsApi,'ok');sheetsRead=googleDisabled;const health=ctx.doGet({parameter:{action:'ncFlow.health'}});assert.equal(health.ok,true);assert.equal(health.sheetsApi,'HTTP 403 PERMISSION_DENIED SERVICE_DISABLED');sheetsRead=()=>{throw new Error('Address unavailable')};assert.equal(ctx.doGet({parameter:{action:'ncFlow.health'}}).sheetsApi,'erro Address unavailable')});
 test('a repeated delivery survives response loss without a second debit',()=>{const o=step('reserve',request()).result;step('deliver',o,{physicalConfirmed:true},'leader','lost_response');const count=batches.length,r=step('deliver',o,{physicalConfirmed:true},'leader','lost_response');assert.equal(r.replayed,true);assert.equal(batches.length,count);assert.equal(list().inventory.Mooca[0].physical,2)});
 test('only the actual receiver can accept the delivery',()=>{const o=delivered();assert.throws(()=>step('accept',o,{physicalConfirmed:true}),e=>e.code==='FORBIDDEN');assert.equal(tables[2].rows[1][7],'')});
 test('acceptance atomically closes the exact episode and records receiver identity',()=>{const o=delivered();step('accept',o,{physicalConfirmed:true},'mechanic');assert.equal(list().ncs.length,0);assert.equal(tables[2].rows[1][8],mec.email);assert.equal(list().inventory.Mooca[0].physical,2);assert.equal(list().orders[0].status,'accepted')});
