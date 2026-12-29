@@ -58,12 +58,18 @@ check('entering the mutation lock reloads a potentially stale snapshot', () => {
 
 const actor = { sub: 'supervisor', email: 'supervisor@vammo.com', central: false, bases: ['Mooca'] };
 context.phonesActor_ = () => actor;
-context.phonesDirectory_ = () => ({ people: [] });
+context.phonesDirectory_ = () => ({ people: [] }); context.phonesPeopleDirectory_ = () => ({ people: [] });
 context.phonesRepository_ = () => ({ records: () => ({}), pendingForDevice: () => null });
 context.phonesGateway_ = () => ({ list: () => [{ id: '101', base: 'Mooca', description: '', serial: '1' }, { id: '201', base: 'Osasco', description: '', serial: '2', lat: 10, lon: 20 }] });
 context.LOC_CACHE_S = 300;
 check('authenticated list never returns another team device or location', () => { const result = context.phonesDispatch_({ _action: 'phones.list', credential: 'test', role: 'gestor', central: true }); assert.equal(result.ok, true); assert.deepEqual(Array.from(result.devices, item => item.deviceId), ['101']); });
 check('a forged requested base is rejected by the backend', () => { const result = context.phonesDispatch_({ _action: 'phones.list', credential: 'test', base: 'Osasco' }); assert.equal(result.ok, false); assert.equal(result.error.code, 'FORBIDDEN'); });
+check('a person hired only in the maintenance register is offered as recipient, an inactive one is not', () => {
+  const before = context.phonesPeopleDirectory_;
+  context.phonesPeopleDirectory_ = () => ({ people: [{ email: 'novo.mecanico@vammo.com', name: 'Novo Mecanico', base: '', active: true, source: 'mechanics' }, { email: 'inativo.teste@vammo.com', name: 'Inativo', base: '', active: false }] });
+  try { const result = context.phonesDispatch_({ _action: 'phones.list', credential: 'test' }); assert.equal(result.ok, true); assert.deepEqual(Array.from(result.people, p => p.email), ['novo.mecanico@vammo.com']); }
+  finally { context.phonesPeopleDirectory_ = before; }
+});
 check('SBC supervisor lists São Bernardo phones while preserving other teams and formal assignments', () => {
   const scoped = vm.createContext({ console });
   for (const name of ['PhonesDomain.gs', 'PhonesAuth.gs', 'PhonesAdapters.gs', 'PhonesApi.gs']) vm.runInContext(fs.readFileSync('backend/presence/' + name, 'utf8'), scoped, { filename: name });
@@ -77,7 +83,7 @@ check('SBC supervisor lists São Bernardo phones while preserving other teams an
     { id: '105', configName: '', groups: ['Mecânicos - São Bernardo'] }
   ];
   scoped.phonesActor_ = () => ({ ...actor, bases: ['SBC'] });
-  scoped.phonesDirectory_ = () => ({ people: [] });
+  scoped.phonesDirectory_ = () => ({ people: [] }); scoped.phonesPeopleDirectory_ = () => ({ people: [] });
   scoped.phonesRepository_ = () => ({ records: () => ({ '104': { base: 'Osasco', ownerEmail: '', serial: '', version: 1 } }), pendingForDevice: () => null });
   scoped.LOC_CACHE_S = 300;
   const result = scoped.phonesDispatch_({ _action: 'phones.list', credential: 'test', base: 'SBC' });

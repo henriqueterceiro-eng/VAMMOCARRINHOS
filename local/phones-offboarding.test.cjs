@@ -91,4 +91,43 @@ test('the activation QR is fetched by the server and returned as an image, never
 test('new registrations reject names Headwind cannot route', ({ ctx }) => {
   for (const bad of ['', 'a/b', 'a?b', 'x'.repeat(101)]) assert.throws(() => ctx.phonesMdmCreate_({ number: bad, configurationId: 7 }), e => e.code === 'INVALID_DEVICE_NAME');
 });
+// Recipients hired in the maintenance register (29/12/2026: a new hire was in mechanics and Maestro but not in the cart sheet).
+const sheetDirectory = people => () => ({ people: people.map(p => Object.assign({}, p)), access: { 'lider.teste@vammo.com': ['Mooca'] }, admins: [], approvers: [] });
+test('the register list keeps company e-mails once, with the name or the e-mail', ({ ctx }) => {
+  const list = ctx.PhonesOffboarding.active([[' Novo.Mecanico@Vammo.com ', '  Novo   Mecanico '], ['novo.mecanico@vammo.com', 'Outro'], ['fora@gmail.com', 'Fora'], ['sem.nome@vammo.com', ''], [null, 'x']]);
+  assert.deepEqual(copy(list), [{ email: 'novo.mecanico@vammo.com', name: 'Novo Mecanico' }, { email: 'sem.nome@vammo.com', name: 'sem.nome@vammo.com' }]);
+});
+test('the cart sheet keeps priority; the register fills a missing name and adds who is missing', ({ ctx }) => {
+  const sheet = [{ email: 'a.teste@vammo.com', name: 'a.teste@vammo.com', base: '', active: true }, { email: 'b.teste@vammo.com', name: 'Nome Digitado', base: 'Mooca', active: true }, { email: 'c.teste@vammo.com', name: 'c.teste@vammo.com', base: '', active: false }];
+  const merged = ctx.PhonesOffboarding.mergePeople(sheet, [{ email: 'a.teste@vammo.com', name: 'A Teste' }, { email: 'b.teste@vammo.com', name: 'B Mechanics' }, { email: 'c.teste@vammo.com', name: 'C Teste' }, { email: 'novo.mecanico@vammo.com', name: 'Novo Mecanico' }]);
+  assert.deepEqual(copy(merged), [{ email: 'a.teste@vammo.com', name: 'A Teste', base: '', active: true }, { email: 'b.teste@vammo.com', name: 'Nome Digitado', base: 'Mooca', active: true },
+    { email: 'c.teste@vammo.com', name: 'C Teste', base: '', active: false }, { email: 'novo.mecanico@vammo.com', name: 'Novo Mecanico', base: '', active: true, source: 'mechanics' }]);
+  assert.equal(sheet[0].name, 'a.teste@vammo.com', 'the cached sheet directory is not changed');
+});
+test('the active query is the exact complement of the terminated one', ({ ctx }) => {
+  assert.match(ctx.PHONES_ACTIVE_SQL, /HAVING min\(term\) <= toDate32\('2000-01-01'\) OR max\(term\) > today\(\)/);
+  assert.match(ctx.PHONES_TERMINATED_SQL, /HAVING min\(term\) > toDate32\('2000-01-01'\) AND max\(term\) <= today\(\)/);
+  for (const sql of [ctx.PHONES_ACTIVE_SQL, ctx.PHONES_TERMINATED_SQL]) assert.match(sql, /WHERE del = 0 AND endsWith\(email, '@vammo\.com'\)/);
+});
+test('a new hire in the register reaches the phones directory, read once an hour', ({ ctx, calls, memory, setReply }) => {
+  ctx.phonesDirectory_ = sheetDirectory([{ email: 'a.teste@vammo.com', name: 'a.teste@vammo.com', base: '', active: true }]);
+  setReply({ code: 202, body: { status: 'completed', data: { rows: [['novo.mecanico@vammo.com', 'Novo Mecanico'], ['a.teste@vammo.com', 'A Teste']] } } });
+  const directory = ctx.phonesPeopleDirectory_();
+  assert.deepEqual(Array.from(directory.people, p => p.email + '|' + p.name), ['a.teste@vammo.com|A Teste', 'novo.mecanico@vammo.com|Novo Mecanico']);
+  assert.deepEqual(copy(directory.access), { 'lider.teste@vammo.com': ['Mooca'] }, 'access still comes only from the cart sheet');
+  assert.match(JSON.parse(calls[0].options.payload).native.query, /argMax\(full_name, _peerdb_version\)/);
+  ctx.phonesPeopleDirectory_(); assert.equal(calls.length, 1, 'second call within the hour uses the cache');
+  const saved = JSON.parse(memory.get('phones_active_v1')); saved.checkedAt = new Date(Date.now() - 61 * 60000).toISOString(); memory.set('phones_active_v1', JSON.stringify(saved));
+  ctx.phonesPeopleDirectory_(); assert.equal(calls.length, 2, 'after one hour the register is read again');
+  assert.equal(ctx.phonesHealthActive_(), 'ok');
+});
+test('a register failure keeps the cart sheet working, logs the raw reason and waits ten minutes', ({ ctx, calls, errors, setReply }) => {
+  ctx.phonesDirectory_ = sheetDirectory([{ email: 'a.teste@vammo.com', name: 'a.teste@vammo.com', base: '', active: true }]);
+  setReply({ code: 500, body: 'Internal error\nstack line' });
+  const directory = ctx.phonesPeopleDirectory_();
+  assert.deepEqual(Array.from(directory.people, p => p.email), ['a.teste@vammo.com']); assert.equal(directory.register.stale, true); assert.match(directory.register.error, /HTTP 500: Internal error/);
+  assert.match(errors[0], /^Ativos do mechanics pelo Metabase: O Metabase respondeu HTTP 500/);
+  ctx.phonesPeopleDirectory_(); assert.equal(calls.length, 1, 'no new request during the ten-minute wait');
+  assert.equal(ctx.phonesHealthActive_(), 'unavailable');
+});
 console.log(count + ' offboarding register, deadline, naming and activation scenarios passed.');

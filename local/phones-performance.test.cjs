@@ -10,7 +10,7 @@ const context=vm.createContext({console,PropertiesService:{getScriptProperties:(
   return {getResponseCode:()=>200,getContentText:()=>JSON.stringify({status:'OK',data:{configurations:[{id:11,name:'Mecânicos Mooca'},{id:22,name:'Mecânicos Osasco'}],devices:{items,totalItemsCount:devices.length}}})};
 }}});
 for(const file of ['PhonesDomain','Code','PhonesAuth','PhonesAdapters','PhonesApi'])vm.runInContext(fs.readFileSync('backend/presence/'+file+'.gs','utf8'),context);
-context.phonesActor_=()=>({email:'gestor.test@vammo.com',sub:'test',central:true,bases:['Mooca','Osasco']});context.phonesDirectory_=()=>({people:[]});
+context.phonesActor_=()=>({email:'gestor.test@vammo.com',sub:'test',central:true,bases:['Mooca','Osasco']});context.phonesDirectory_=()=>({people:[]});context.phonesPeopleDirectory_=()=>({people:[]});
 context.fetchLocations_=()=>{liveLocationReads++;return {}};
 const result=context.phonesDispatch_({_action:'phones.list',credential:'fixture'});
 assert.equal(result.ok,true,JSON.stringify(result.error));assert.equal(result.devices.length,253);

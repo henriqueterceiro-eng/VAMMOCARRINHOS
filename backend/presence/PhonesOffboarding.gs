@@ -29,6 +29,31 @@ var PhonesOffboarding = (function () {
     var text = canonical(name);
     return bases.find(function (base) { return text.indexOf(canonical(base)) >= 0 || base === 'SBC' && text === 'mecanicos - sao bernardo'; }) || '';
   }
+  /* Active people of the register, rows [email, name]. The SQL is the exact
+   * complement of the terminated list, so nobody is in both. */
+  function active(rows) {
+    var seen = {}, list = [];
+    (rows || []).forEach(function (row) {
+      var email = String(row && row[0] || '').trim().toLowerCase(), name = String(row && row[1] || '').replace(/\s+/g, ' ').trim();
+      if (!/^[^\s@]+@vammo\.com$/.test(email) || seen[email]) return;
+      seen[email] = true; list.push({ email: email, name: name || email });
+    });
+    return list;
+  }
+  /* The cart sheet keeps priority: its Ativo column and any name typed there.
+   * The register only fills a missing name and adds who the sheet does not have
+   * (no base: the register has none, so every base sees the person, like the
+   * e-mails typed in the cart manager). */
+  function mergePeople(sheet, register) {
+    var byEmail = {}, out = (sheet || []).map(function (person) { var copy = Object.assign({}, person); byEmail[copy.email] = copy; return copy; });
+    (register || []).forEach(function (person) {
+      var known = byEmail[person.email];
+      if (known) { if ((!known.name || known.name === known.email) && person.name && person.name !== person.email) known.name = person.name; return; }
+      byEmail[person.email] = { email: person.email, name: person.name || person.email, base: '', active: true, source: 'mechanics' };
+      out.push(byEmail[person.email]);
+    });
+    return out;
+  }
   // New registrations use the same stock name as a received return; delivery renames them to the person.
   function nextNumber(base, devices) { return PhonesDomain.reserveName(base, devices); }
   function options(actor, ports) {
@@ -86,7 +111,7 @@ var PhonesOffboarding = (function () {
       return { mode: mode, deviceId: deviceId, number: number, base: base, configName: config.name, qr: ports.qr(config.qrKey, number) };
     });
   }
-  return { parse: parse, flag: flag, nextNumber: nextNumber, baseOfConfig: baseOfConfig, options: options, enroll: enroll };
+  return { parse: parse, flag: flag, active: active, mergePeople: mergePeople, nextNumber: nextNumber, baseOfConfig: baseOfConfig, options: options, enroll: enroll };
 })();
 
 /* Terminated owners: one Metabase query every two hours, kept for six. A failure
@@ -116,19 +141,58 @@ function phonesTerminated_() {
   }
 }
 function phonesTerminatedFetch_() {
-  var key = String(P_().getProperty('METABASE_API_KEY') || '').trim();
-  if (!key) PhonesDomain.fail('TERMINATED_UNAVAILABLE', 'A chave do Metabase não está configurada no servidor de celulares.');
-  var response = UrlFetchApp.fetch(MB_URL + '/api/dataset', { method: 'post', contentType: 'application/json', headers: { 'x-api-key': key },
-    payload: JSON.stringify({ database: MB_DB_ID, type: 'native', native: { query: PHONES_TERMINATED_SQL } }), muteHttpExceptions: true });
-  var code = response.getResponseCode(), text = response.getContentText(), body;
-  if (code !== 200 && code !== 202) PhonesDomain.fail('TERMINATED_UNAVAILABLE', 'O Metabase respondeu HTTP ' + code + ': ' + String(text).slice(0, 160));
-  try { body = JSON.parse(text); } catch (_) { PhonesDomain.fail('TERMINATED_UNAVAILABLE', 'O Metabase enviou uma resposta incompleta.'); }
-  if (body.status && body.status !== 'completed') PhonesDomain.fail('TERMINATED_UNAVAILABLE', 'A consulta de desligamentos falhou no Metabase: ' + String(body.error || body.status).split('\n')[0].slice(0, 160));
-  var rows = body.data && body.data.rows;
-  if (!Array.isArray(rows)) PhonesDomain.fail('TERMINATED_UNAVAILABLE', 'O Metabase não devolveu a lista de desligamentos.');
-  // The API stops at 2,000 rows without warning; near the cap the list is incomplete.
-  if (rows.length >= 1990) console.error('Desligamentos pelo Metabase: ' + rows.length + ' linhas, perto do teto de 2.000.');
+  var rows = phonesRegisterRows_(PHONES_TERMINATED_SQL, 'TERMINATED_UNAVAILABLE', 'desligamentos', 'Desligamentos');
   return { checkedAt: new Date().toISOString(), map: PhonesOffboarding.parse(rows, phonesToday_()), rows: rows.length, incomplete: rows.length >= 1990 };
+}
+// One native query on the maintenance register (mechanics_r) through Metabase.
+function phonesRegisterRows_(sql, code, what, label) {
+  var key = String(P_().getProperty('METABASE_API_KEY') || '').trim();
+  if (!key) PhonesDomain.fail(code, 'A chave do Metabase não está configurada no servidor de celulares.');
+  var response = UrlFetchApp.fetch(MB_URL + '/api/dataset', { method: 'post', contentType: 'application/json', headers: { 'x-api-key': key },
+    payload: JSON.stringify({ database: MB_DB_ID, type: 'native', native: { query: sql } }), muteHttpExceptions: true });
+  var status = response.getResponseCode(), text = response.getContentText(), body;
+  if (status !== 200 && status !== 202) PhonesDomain.fail(code, 'O Metabase respondeu HTTP ' + status + ': ' + String(text).slice(0, 160));
+  try { body = JSON.parse(text); } catch (_) { PhonesDomain.fail(code, 'O Metabase enviou uma resposta incompleta.'); }
+  if (body.status && body.status !== 'completed') PhonesDomain.fail(code, 'A consulta de ' + what + ' falhou no Metabase: ' + String(body.error || body.status).split('\n')[0].slice(0, 160));
+  var rows = body.data && body.data.rows;
+  if (!Array.isArray(rows)) PhonesDomain.fail(code, 'O Metabase não devolveu a lista de ' + what + '.');
+  // The API stops at 2,000 rows without warning; near the cap the list is incomplete.
+  if (rows.length >= 1990) console.error(label + ' pelo Metabase: ' + rows.length + ' linhas, perto do teto de 2.000.');
+  return rows;
+}
+
+/* Recipients hired in the maintenance register: the phones list reaches them
+ * without anyone typing the e-mail into the cart sheet. Asked again after one
+ * hour, kept for six; a failure keeps the last answer and the sheet still works. */
+var PHONES_ACTIVE_SQL = "WITH e AS (SELECT id, argMax(lower(trim(email)), _peerdb_version) AS email, argMax(full_name, _peerdb_version) AS name, argMax(terminated_at, _peerdb_version) AS term, argMax(_peerdb_is_deleted, _peerdb_version) AS del FROM mechanics_r.employee GROUP BY id) SELECT email, argMax(trim(name), id) AS name FROM e WHERE del = 0 AND endsWith(email, '@vammo.com') GROUP BY email HAVING min(term) <= toDate32('2000-01-01') OR max(term) > today() ORDER BY email";
+function phonesActivePeople_() {
+  var cache = CacheService.getScriptCache(), saved = null, hit = cache.get('phones_active_v1');
+  if (hit) { try { saved = JSON.parse(hit); } catch (_) { saved = null; } }
+  if (saved && Date.now() - Date.parse(saved.checkedAt) < 3600000) return saved;
+  var waiting = cache.get('phones_active_wait');
+  if (waiting) return saved ? Object.assign({}, saved, { stale: true, error: waiting }) : { checkedAt: '', people: [], stale: true, error: waiting };
+  try {
+    var rows = phonesRegisterRows_(PHONES_ACTIVE_SQL, 'ACTIVE_UNAVAILABLE', 'colaboradores ativos', 'Ativos do mechanics');
+    var fresh = { checkedAt: new Date().toISOString(), people: PhonesOffboarding.active(rows), rows: rows.length, incomplete: rows.length >= 1990 };
+    try { cache.put('phones_active_v1', JSON.stringify(fresh), 21600); } catch (tooBig) { console.error('Ativos do mechanics: a lista não coube no cache (' + String(tooBig && tooBig.message || tooBig).split('\n')[0].slice(0, 120) + ').'); }
+    cache.remove('phones_active_wait');
+    return fresh;
+  } catch (error) {
+    var reason = String(error && error.message || error).split('\n')[0].slice(0, 240);
+    console.error('Ativos do mechanics pelo Metabase: ' + reason);
+    cache.put('phones_active_wait', reason || 'Falha sem mensagem do Metabase.', 600);
+    return saved ? Object.assign({}, saved, { stale: true, error: reason }) : { checkedAt: '', people: [], stale: true, error: reason };
+  }
+}
+/* Directory of the phones screens: the cart sheet plus the register. Access
+ * (who opens the manager) still comes only from phonesDirectory_. */
+function phonesPeopleDirectory_() {
+  var directory = phonesDirectory_(), register = phonesActivePeople_();
+  return Object.assign({}, directory, { people: PhonesOffboarding.mergePeople(directory.people, register.people || []),
+    register: { checkedAt: register.checkedAt || '', stale: !!register.stale, error: register.error || '' } });
+}
+function phonesHealthActive_() {
+  try { var r = phonesActivePeople_(); return r.checkedAt && !r.stale ? 'ok' : r.checkedAt ? 'stale' : 'unavailable'; } catch (_) { return 'unavailable'; }
 }
 
 /* Headwind registration and activation QR. The QR image is fetched by the server

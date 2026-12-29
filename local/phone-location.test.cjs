@@ -4,7 +4,7 @@ function fixture(){
   const ctx=vm.createContext({}),actor={email:'lider.test@vammo.com',sub:'lead',central:false,bases:['Mooca']},records={},devices={1:{id:'1',number:'phone1',serial:'s1',description:'mecanico.test@vammo.com',base:'Mooca'},2:{id:'2',number:'phone2',serial:'s2',description:'',base:'Osasco'}};
   for(const f of ['PhonesDomain','PhonesApi'])vm.runInContext(fs.readFileSync('backend/presence/'+f+'.gs','utf8'),ctx);
   let reads=0,writes=0,after=null;
-  ctx.phonesActor_=()=>actor;ctx.phonesDirectory_=()=>({people:[]});ctx.PHONES_BASES=['Mooca','Osasco'];
+  ctx.phonesActor_=()=>actor;ctx.phonesDirectory_=()=>({people:[]});ctx.phonesPeopleDirectory_=()=>({people:[]});ctx.PHONES_BASES=['Mooca','Osasco'];
   ctx.phonesHash_=value=>crypto.createHash('sha256').update(value).digest('hex');
   ctx.phonesRepository_=()=>({record:id=>records[id]||null,records:()=>records});
   ctx.phonesGateway_=()=>({get:id=>devices[id]?{...devices[id]}:null,location:raw=>{reads++;assert.equal(raw.id,'1');if(after)after();return {lat:-23.5,lon:-46.6,locTs:Date.now()-120000,locFonte:'GPS'}},setDescription:()=>{writes++;throw new Error('A location query cannot change a phone')}});

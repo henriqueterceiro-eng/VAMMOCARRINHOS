@@ -1,6 +1,6 @@
 function phonesDispatch_(request) {
   try {
-    var actor = phonesActor_(request.credential), directory = phonesDirectory_();
+    var actor = phonesActor_(request.credential), directory = phonesPeopleDirectory_();
     var repository = phonesRepository_(), gateway = phonesGateway_(directory.people), lifecycle, permittedLifecycleId = '';
     var app = PhonesDomain.create({ repository: repository, gateway: gateway, directory: function () { return directory.people; },
       bases: PHONES_BASES, now: function () { return new Date().toISOString(); }, hash: phonesHash_,
@@ -90,7 +90,7 @@ function phonesVisibleApprovers_(actor, directory) {
 
 /* Read-only deployment check. Never performs a device write. */
 function phonesDiagnostics() {
-  var directory = phonesDirectory_(), devices = phonesRawDevices_(true);
+  var directory = phonesPeopleDirectory_(), devices = phonesRawDevices_(true);
   var info = { ok: true, devices: devices.length, directory: directory.people.length,
     withStableId: devices.filter(function (d) { return !!d.id; }).length,
     withBase: devices.filter(function (d) { return !!phonesBase_(d, directory.people); }).length };

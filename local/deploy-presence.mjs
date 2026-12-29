@@ -63,7 +63,7 @@ try {
   let health;
   for(let attempt=0;attempt<6;attempt++){
     try{health=await(await fetch(base+'?action=phones.health')).json();}catch(_){health=null;}
-    if(health?.ok===true&&health.lifecycle===true&&health.physicalInventory===true&&health.repairReturn===true&&health.automaticDeviceNames===true&&health.damageApproval===true&&health.offboarding===true&&health.enrollment===true&&health.iagoChat===true&&health.iagoBackwardNc===true&&health.iagoBudget===true&&health.iagoBaseControls===true&&health.iagoMonthlyLimitUSD===43&&health.iagoNcEnabledBaseCount===expectedNcEnabledBaseCount)break;
+    if(health?.ok===true&&health.lifecycle===true&&health.physicalInventory===true&&health.repairReturn===true&&health.automaticDeviceNames===true&&health.damageApproval===true&&health.offboarding===true&&health.enrollment===true&&health.iagoChat===true&&health.iagoBackwardNc===true&&health.iagoBudget===true&&health.iagoBaseControls===true&&health.iagoMonthlyLimitUSD===43&&health.iagoNcEnabledBaseCount===expectedNcEnabledBaseCount&&health.peopleRegister===true)break;
     if(attempt<5)await new Promise(resolve=>setTimeout(resolve,3000));
   }
   if(health?.ok!==true||health.lifecycle!==true||health.physicalInventory!==true||health.repairReturn!==true||health.automaticDeviceNames!==true||health.damageApproval!==true||health.offboarding!==true||health.enrollment!==true)throw new Error('O conector não confirmou o inventário físico, o conserto, os nomes automáticos, a aprovação da avaria, o desligamento e o cadastro com QR.');
@@ -71,7 +71,10 @@ try {
   if(health.iagoNcEnabledBaseCount!==expectedNcEnabledBaseCount)throw new Error('As liberações de NCs mudaram durante a publicação. A versão anterior foi preservada.');
   // The dismissal list depends on the Metabase key in the script properties: report it, never hide it.
   if(health.offboardingSource!=='ok')console.warn('Aviso: a consulta de desligamentos respondeu "'+health.offboardingSource+'". Confira a propriedade METABASE_API_KEY do conector.');
-  const report = { version: version.versionNumber, previousVersion: previous.deploymentConfig.versionNumber, deploymentId, bundleHash: summary.bundleHash, authRequired: true, lifecycle:true,automaticDeviceNames:true,damageApproval:true,offboarding:true,enrollment:true,offboardingSource:health.offboardingSource,iagoChat:health.iagoChat,iagoBackwardNc:health.iagoBackwardNc,iagoBudget:health.iagoBudget,iagoBaseControls:health.iagoBaseControls,previousNcEnabledBaseCount:previousNcEnabledBaseCount,iagoNcEnabledBaseCount:health.iagoNcEnabledBaseCount,iagoMonthlyLimitUSD:health.iagoMonthlyLimitUSD,realDeviceWrites: 0 };
+  // New hires reach the recipient list from the mechanics register (29/12/2026).
+  if(health.peopleRegister!==true)throw new Error('O conector não confirmou a lista de colaboradores ativos do mechanics.');
+  if(health.peopleRegisterSource!=='ok')console.warn('Aviso: a consulta de colaboradores ativos respondeu "'+health.peopleRegisterSource+'". A lista de destinatários segue só com a planilha.');
+  const report = { version: version.versionNumber, previousVersion: previous.deploymentConfig.versionNumber, deploymentId, bundleHash: summary.bundleHash, authRequired: true, lifecycle:true,automaticDeviceNames:true,damageApproval:true,offboarding:true,enrollment:true,offboardingSource:health.offboardingSource,peopleRegister:health.peopleRegister,peopleRegisterSource:health.peopleRegisterSource,iagoChat:health.iagoChat,iagoBackwardNc:health.iagoBackwardNc,iagoBudget:health.iagoBudget,iagoBaseControls:health.iagoBaseControls,previousNcEnabledBaseCount:previousNcEnabledBaseCount,iagoNcEnabledBaseCount:health.iagoNcEnabledBaseCount,iagoMonthlyLimitUSD:health.iagoMonthlyLimitUSD,realDeviceWrites: 0 };
   await fs.writeFile('local/presence-remote/release-backup/result.json', JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report));
 } catch (error) {

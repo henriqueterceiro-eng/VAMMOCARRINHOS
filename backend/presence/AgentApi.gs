@@ -4,7 +4,7 @@ function agentScopedRecords_(source, actor, selectedBase) {
 }
 function agentInvestigatePhones_(actor,selectedBase) {
   if(selectedBase&&!PhonesDomain.canSee(actor,selectedBase))PhonesDomain.fail('FORBIDDEN','Esta base não está no seu acesso.');
-  var directory = phonesDirectory_(), repository = phonesRepository_(), gateway = phonesGateway_(directory.people);
+  var directory = phonesPeopleDirectory_(), repository = phonesRepository_(), gateway = phonesGateway_(directory.people);
   var records = repository.records();
   var devices = gateway.list().map(function (raw) { return PhonesDomain.view(raw, records[String(raw.id)]); });
   function permitted(base){return PhonesDomain.canSee(actor,base)&&(!selectedBase||selectedBase===base);}
