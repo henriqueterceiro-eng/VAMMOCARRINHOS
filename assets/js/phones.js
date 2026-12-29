@@ -3,7 +3,7 @@
 (function () {
   const $ = id => document.getElementById(id);
   const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
-  const state = { devices: [], people: [], actor: null, bases: [], credential: '', loading: null, loaded: false, error: '', pending: new Map(), submitting: false, authRendered: false, generation: 0, mapRequest: 0 };
+  const state = { devices: [], people: [], actor: null, bases: [], credential: '', loading: null, loaded: false, error: '', pending: new Map(), submitting: false, authRendered: false, generation: 0, mapRequest: 0, helpRequest: 0 };
   const labels = { assigned: 'Com responsável', awaiting_return: 'Aguardando devolução', available: 'Disponível', unassigned: 'Sem responsável' };
   const kinds = { assign: 'Transferência de responsável', return: 'Devolução solicitada', release: 'Devolução recebida', syncName:'Nome atualizado pelo e-mail', enroll: 'Cadastro de celular novo pelo app', reenroll: 'QR de reativação gerado após o reset' };
   const fold = value => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -262,7 +262,7 @@
         (lifeStage(item) === 'collect' ? '<div class="phone-offboarding' + (item.offboarding.overdue ? ' is-late' : '') + '"><p>' + escape(collectText(item.offboarding)) + '</p><button type="button" class="phone-primary" data-phone-lifecycle="' + id + '" data-life-start="collect" ' + (pending || item.lifecyclePending ? 'disabled' : '') + '>Recolher celular</button></div>' : '') +
         (state.lifecycleEnabled ? '<div class="phone-life-state">' + (item.lifecycle ? '<strong>' + escape(({normal:'Operacional',damaged:'Avariado',repair:'Em conserto',configuring:'Aguardando configuração/testes',reserved:'Reservado — aguardando entrega',retired:'Baixado',offboarding:'Recolhido de desligado — aguardando reset'})[item.lifecycle.status]) + (lifeStage(item) === 'approval' ? ' — aguardando aprovação' : lifeStage(item) === 'awaiting_repair' ? ' — aprovado, aguardando conserto' : '') + '</strong><span>' + escape(item.lifecycle.id) + ' · ' + escape(({employee:'Com colaborador',base:'Na base',central:'Com a gestão central',repair:'Na assistência',retired:'Retirado de uso'})[item.lifecycle.custody]) + '</span>' + (item.lifecycle.incident ? '<span>' + escape(item.lifecycle.incident.note) + '</span>' : '') + (item.missingRegistration ? '<span>Cadastro não encontrado no Headwind. O patrimônio e o histórico foram preservados.</span>' : '') : '<span>Avaria e substituição mantêm o histórico deste aparelho.</span>') + '</div>' : '') +
         (pending ? '<div class="phone-pending-note"><p>Atualização em conferência. A entrega não precisa ser repetida.</p>' + (pending.canReconcile !== false ? '<button type="button" data-phone-action="reconcile" data-id="' + id + '">Conferir atualização</button>' : '<p>Aguardando conferência por ' + escape(pending.actorEmail) + '.</p>') + '</div>' : '') +
-        '<div class="phone-actions"><button type="button" data-phone-action="map" data-id="' + id + '" ' + (item.syncStatus !== 'confirmed' || item.lifecycleUnavailable || item.lifecyclePending ? 'disabled' : '') + '>Localizar</button><button type="button" data-phone-action="history" data-id="' + id + '">Histórico</button><button type="button" class="phone-primary" data-phone-action="transfer" data-id="' + id + '" ' + (pending || item.syncStatus !== 'confirmed' || item.lifecycleUnavailable || item.lifecyclePending ? 'disabled' : '') + '>Alterar responsável</button>' + (state.lifecycleEnabled ? '<button type="button" data-phone-lifecycle="' + id + '" ' + (pending ? 'disabled' : '') + '>Avaria e conserto</button>' : '') + '</div>' +
+        '<div class="phone-actions"><button type="button" data-phone-action="map" data-id="' + id + '" ' + (item.syncStatus !== 'confirmed' || item.lifecycleUnavailable || item.lifecyclePending ? 'disabled' : '') + '>Localizar</button><button type="button" data-phone-action="history" data-id="' + id + '">Histórico</button><button type="button" data-phone-action="help" data-id="' + id + '">IAgo, me ajuda</button><button type="button" class="phone-primary" data-phone-action="transfer" data-id="' + id + '" ' + (pending || item.syncStatus !== 'confirmed' || item.lifecycleUnavailable || item.lifecyclePending ? 'disabled' : '') + '>Alterar responsável</button>' + (state.lifecycleEnabled ? '<button type="button" data-phone-lifecycle="' + id + '" ' + (pending ? 'disabled' : '') + '>Avaria e conserto</button>' : '') + '</div>' +
         (state.automaticDeviceNames && item.needsNameUpdate && item.ownerEmail && !pending && !item.lifecyclePending && !item.lifecycleUnavailable && item.syncStatus==='confirmed' ? '<button type="button" class="phone-name-sync" data-phone-action="syncName" data-id="'+id+'">Atualizar nome pelo e-mail</button>' : '') +
         '<p class="phone-location-note">' + (hasLocation ? 'Última posição: ' + escape(date(item.locTs)) + ' · ' + escape(item.locFonte || 'Origem não informada') : 'A posição é consultada ao abrir Localizar.') + '</p></article>';
     }).join('') || '<div class="phones-empty"><h2>Nenhum celular encontrado</h2><p>' + (state.devices.length ? 'Revise os filtros de equipe, situação e busca.' : 'Os aparelhos aparecem pela equipe cadastrada, mesmo sem check-in em carrinho. Aparelhos sem equipe definida precisam ser vinculados pela gestão central.') + '</p></div>';
@@ -305,6 +305,65 @@
         return '<article class="phone-history-event"><h3>'+escape(kinds[event.kind]||'Alteração de vínculo')+'</h3><p>'+responsibility+'</p>'+numbering+'<p>'+escape(event.fromBase||'Sem equipe')+' → '+escape(event.toBase||'Sem equipe')+'</p><p>'+escape(event.reason)+'</p><p class="phone-history-meta">'+escape(date(event.createdAt))+' · '+escape(event.actorEmail)+'</p><strong>'+(event.state==='confirmed'?'Confirmado em '+escape(date(event.confirmedAt)):event.state==='pending'?'Em conferência':'Não concluído')+'</strong></article>';
       }).join('') || '<p>Nenhuma transferência registrada neste sistema. O responsável atual veio do cadastro do Headwind.</p>';
     } catch (error) { if ($('phone-history-content')) $('phone-history-content').textContent = error.message; }
+  }
+  // "IAgo, me ajuda" (29/12/2026): quem está usando este celular. Pelo IMEI dos check-ins quando o celular já
+  // tem o ícone novo; senão, só pistas, ditas como pistas. Só leitura: a troca continua no fluxo de sempre.
+  async function help(id) {
+    const item = device(id); if (!item) return;
+    const root = $('phones-dialog-content'), request = ++state.helpRequest;
+    root.innerHTML = '<div class="phone-dialog-heading"><h2 id="phones-dialog-title">IAgo, me ajuda · Celular ' + escape(id) + '</h2><button type="button" data-close="phones-dialog" aria-label="Fechar">×</button></div><div id="phone-help-content" class="phone-help" role="status">Procurando nos check-ins dos carrinhos quem usou este celular…</div>';
+    if (!$('phones-dialog').open) $('phones-dialog').showModal();
+    try {
+      const data = await api('phones.investigate', { deviceId: id });
+      if (request !== state.helpRequest || !$('phone-help-content')) return;
+      $('phone-help-content').innerHTML = helpHtml(item, data);
+    } catch (error) { if (request === state.helpRequest && $('phone-help-content')) $('phone-help-content').innerHTML = '<p class="phone-form-error">' + escape(error.message) + '</p>'; }
+  }
+  function helpHtml(item, data) {
+    const d = data.device || {}, by = data.byDevice || {}, clues = data.clues || {}, owner = clues.owner;
+    const who = person => '<strong>' + escape(person.name || person.email) + '</strong>';
+    const when = ts => escape(date(ts)) + ' (' + escape(age(ts)) + ')';
+    const list = rows => '<ul class="phone-help-list">' + rows.map(row => '<li>' + row + '</li>').join('') + '</ul>';
+    let html = '<p>' + escape(d.number || item.number || '') + ' · responsável no cadastro: ' + (d.ownerEmail ? who({ name: d.ownerName, email: d.ownerEmail }) : '<strong>sem responsável</strong>') + '. Última conexão ' + escape(age(d.lastSeen || item.lastUpdate)) + (d.wifiBase ? ', pelo Wi-Fi de ' + escape(d.wifiBase) : '') + '.</p>';
+    if (data.checkinsError) return html + '<p class="phone-warning">' + escape(data.checkinsError) + ' Sem os check-ins não dá para dizer quem usou o celular. Tente de novo em instantes.</p>';
+    html += '<h3>Pelo próprio celular (IMEI)</h3>';
+    if (!by.hasImei) html += '<p class="phone-location-note">Este cadastro não tem IMEI no Headwind; a busca usa o nome do aparelho.</p>';
+    if (by.uses?.length) {
+      const s = by.suggestion;
+      if (s) html += '<div class="phone-help-found"><p>' + who(s) + ' fez check-in com este celular em ' + when(s.ts) + ', no carrinho ' + escape(s.cart) + '.</p>' +
+        (s.phones ? '<p>Essa pessoa já tem outro celular no nome. Confira com ela qual dos dois está usando.</p>' : '') +
+        (s.active === false ? '<p>Essa pessoa está inativa no cadastro de colaboradores.</p>' : '') +
+        '<p>Confirme com a pessoa e, se for isso, altere o responsável.</p>' +
+        '<div class="phone-actions"><button type="button" class="phone-primary" data-phone-help-assign="' + escape(item.deviceId) + '" data-email="' + escape(s.email) + '" data-base="' + escape(s.base || '') + '" data-when="' + escape(date(s.ts)) + '" data-cart="' + escape(s.cart) + '"' + (pendingFor(item) || item.syncStatus !== 'confirmed' || item.lifecycleUnavailable || item.lifecyclePending ? ' disabled' : '') + '>Alterar responsável para ' + escape((s.name || s.email).split(' ')[0]) + '</button></div></div>';
+      else if (by.lastIsOwner) html += '<p class="phone-help-ok">O último check-in com este celular foi do próprio responsável. Não há divergência.</p>';
+      html += '<p>Últimos registros com este celular:</p>' + list(by.uses.map(use => escape(date(use.ts)) + ' · ' + (use.tipo === 'checkout' ? 'checkout' : 'check-in') + ' · ' + escape(use.cart) + ' · ' + who(use)));
+    } else if (by.collecting) html += '<p>Nenhum check-in com este celular nos últimos ' + escape(data.window?.days || 30) + ' dias. Ou ninguém fez check-in com ele, ou o ícone de check-in com IMEI ainda não chegou a este aparelho.</p>';
+    else html += '<p>Os check-ins ainda não trazem o IMEI do celular: o ícone novo está em teste. Por enquanto, veja as pistas abaixo.</p>';
+    html += '<h3>Pistas</h3><p class="phone-location-note">Pistas não confirmam quem está com o celular. Servem para saber com quem conversar.</p>';
+    if (owner) {
+      html += owner.lastCheckin ? '<p>Último check-in de ' + who(owner) + ': ' + when(owner.lastCheckin.ts) + ', no carrinho ' + escape(owner.lastCheckin.cart) + '.</p>' : '<p>' + who(owner) + ' não fez check-in em carrinho nos últimos ' + escape(data.window?.days || 30) + ' dias.</p>';
+      if (owner.active === false) html += '<p>' + who(owner) + ' está inativo no cadastro de colaboradores.</p>';
+      if (clues.heirs?.length) html += '<p>Usaram os carrinhos de ' + who(owner) + ' depois disso:</p>' + list(clues.heirs.map(h => who(h) + ' · ' + h.count + ' check-in' + (h.count === 1 ? '' : 's') + ' · último em ' + escape(date(h.last)) + ' no ' + escape(h.cart)));
+      else if (owner.lastCheckin) html += '<p>Ninguém mais usou os carrinhos de ' + who(owner) + ' depois disso.</p>';
+    }
+    if (clues.base) {
+      if (clues.noPhone?.length) html += '<p>Check-in em ' + escape(clues.base) + ' nas últimas 48 h, sem celular no nome:</p>' + list(clues.noPhone.map(p => who(p) + ' · ' + escape(date(p.last)) + ' no ' + escape(p.cart)));
+      if (clues.stalePhone?.length) html += '<p>Check-in em ' + escape(clues.base) + ' nas últimas 48 h, com o próprio celular sem conexão há 7 dias ou mais:</p>' + list(clues.stalePhone.map(p => who(p) + ' · celular ' + escape(p.phone) + ' sem conexão ' + escape(age(p.phoneLastSeen))));
+      if (!clues.noPhone?.length && !clues.stalePhone?.length) html += '<p>Nas últimas 48 h, todos que fizeram check-in em ' + escape(clues.base) + ' têm celular no nome, conectado.</p>';
+    }
+    const w = data.window || {};
+    return html + '<p class="phones-board-source">Com base em ' + escape(w.records || 0) + ' registros de carrinho' + (w.from ? ' de ' + escape(date(w.from)) + ' a ' + escape(date(w.to)) : '') + '.</p>';
+  }
+  function assignFromHelp(button) {
+    const id = button.dataset.phoneHelpAssign, email = button.dataset.email, base = button.dataset.base;
+    closeDialog(); transfer(id);
+    if (!$('phone-transfer-form')) return;
+    const teams = $('phone-transfer-base');
+    if (base && [...teams.options].some(option => option.value === base)) { teams.value = base; updateRecipients(); }
+    const select = $('phone-recipient');
+    if ([...select.options].some(option => option.value === email)) { select.value = email; select.dispatchEvent(new Event('change', { bubbles: true })); }
+    else $('phone-transfer-error').textContent = 'A pessoa indicada não está entre os colaboradores ativos desta equipe. Escolha na lista.';
+    $('phone-transfer-reason').value = 'IAgo: ' + email + ' fez check-in com este celular em ' + button.dataset.when + ' (carrinho ' + button.dataset.cart + ').';
   }
   function transfer(id, initialKind='assign') {
     const item = device(id); if (!item || pendingFor(item) || item.syncStatus !== 'confirmed' || item.lifecycleUnavailable || item.lifecyclePending) return;
@@ -438,7 +497,8 @@
     const remove = event.target.closest('[data-approver-remove]');
     if (remove && !remove.disabled) { saveApprover({ role: remove.dataset.role, base: remove.dataset.base, email: remove.dataset.email, remove: true }, 'Cadastro removido. ' + remove.dataset.email + ' deixa de aprovar avarias.'); return; }
     const action = event.target.closest('[data-phone-action]');
-    if (action && !action.disabled) ({ map, history, transfer, reconcile, syncName:id=>transfer(id,'syncName') })[action.dataset.phoneAction]?.(action.dataset.id);
+    const assign = event.target.closest('[data-phone-help-assign]'); if (assign) { if (!assign.disabled) assignFromHelp(assign); return; }
+    if (action && !action.disabled) ({ map, history, transfer, reconcile, help, syncName:id=>transfer(id,'syncName') })[action.dataset.phoneAction]?.(action.dataset.id);
   });
   document.addEventListener('submit', event => {
     if (event.target.id === 'phones-enroll-form') { event.preventDefault(); submitEnroll(); return; }

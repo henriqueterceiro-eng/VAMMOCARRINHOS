@@ -13,7 +13,8 @@ export async function versionAssets({write=false,root=process.cwd()}={}) {
     let next=source;
     for(const match of matches) {
       const asset=match[1];
-      if(!hashes.has(asset))hashes.set(asset,crypto.createHash('sha256').update(await fs.readFile(path.join(root,asset))).digest('hex').slice(0,12));
+      // Hash of the body GitHub Pages serves: the Git blob, with LF. A Windows checkout (core.autocrlf) has CRLF on disk.
+      if(!hashes.has(asset))hashes.set(asset,crypto.createHash('sha256').update((await fs.readFile(path.join(root,asset),'utf8')).replace(/\r\n/g,'\n')).digest('hex').slice(0,12));
       const expected=asset+'?v='+hashes.get(asset);
       const updated=match[0].replace(/((?:src|href)=")[^"]+"$/i,'$1'+expected+'"');
       next=next.replace(match[0],updated);references++;

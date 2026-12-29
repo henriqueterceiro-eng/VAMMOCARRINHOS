@@ -220,6 +220,8 @@ var MB_DB_ID = 137;
 function doPost(e) {
   try {
     var data = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    // Resumo só de contagens para a RDR do coordenador (rdr-manutencao), com chave própria. 29/12/2026.
+    if (data._action === 'rdr.desvios') return out_(rdrDesviosDispatch_(data), '');
     if (String(data._action || '').indexOf('phones.') === 0) return out_(phonesDispatch_(data), '');
     if (String(data._action || '').indexOf('agent.') === 0) return out_(agentDispatch_(data), '');
     if (data._action === 'perfisSet') {

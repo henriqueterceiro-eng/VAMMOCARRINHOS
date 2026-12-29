@@ -60,6 +60,18 @@ try {
     const data = await response.json();
     if (data.ok !== false || data.error?.code !== 'AUTH_REQUIRED') throw new Error('O conector não confirmou a exigência de autenticação em '+action+'.');
   }
+  // RDR summary (RdrDesvios.gs, 29/12/2026): without its key it must refuse. NOT_CONFIGURED while
+  // the RDR_DESVIOS_KEY property is not set, AUTH_REQUIRED after. The new version takes a few
+  // seconds to be served (the old one answers "acao desconhecida"): wait as the health check does.
+  {
+    let data = null;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      try { data = await (await fetch(base, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify({ _action: 'rdr.desvios', key: '' }) })).json(); } catch (_) { data = null; }
+      if (data?.ok === false && ['AUTH_REQUIRED', 'NOT_CONFIGURED'].includes(data.error?.code)) break;
+      if (attempt < 5) await new Promise(resolve => setTimeout(resolve, 3000));
+    }
+    if (data?.ok !== false || !['AUTH_REQUIRED', 'NOT_CONFIGURED'].includes(data.error?.code)) throw new Error('O resumo da RDR não confirmou a exigência da chave. Resposta: ' + JSON.stringify(data).slice(0, 200));
+  }
   let health;
   for(let attempt=0;attempt<6;attempt++){
     try{health=await(await fetch(base+'?action=phones.health')).json();}catch(_){health=null;}

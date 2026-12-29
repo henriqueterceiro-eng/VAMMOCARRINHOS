@@ -785,7 +785,7 @@ function fechaMinhaSessao() {
   const id = 'VMO-AUTO-' + Date.now().toString(36).toUpperCase();
   const params = 'action=post&id=' + encodeURIComponent(id) + '&ts=' + encodeURIComponent(new Date().toISOString()) +
     '&tipo=checkout&carrinho=' + encodeURIComponent(cart) + '&turno=&mecanico=' + encodeURIComponent(me) +
-    '&nc_count=0&nc_list=&fotos=000&assinatura=0';
+    '&nc_count=0&nc_list=&fotos=000&assinatura=0' + deviceQuery(storedDevice());
   gasGet(getConfig().webhookUrl, params, (data, err) => {
     if (!data || !data.success) {
       if (btn) { btn.disabled = false; btn.textContent = 'Tentar de novo'; }
@@ -809,6 +809,45 @@ function setStoredUser(u) {
   if (u) localStorage.setItem('vammo_user', JSON.stringify(u));
   else   localStorage.removeItem('vammo_user');
 }
+
+// ─── APARELHO (Headwind) ──────────────────────────────────────────────────────
+// O ícone do check-in no launcher abre um arquivo que o Headwind grava no próprio celular com o
+// IMEI e o número do aparelho, e esse arquivo abre esta página com ?hw_imei=&hw_num=. O dado fica
+// guardado neste navegador: o localStorage é deste celular, então continua valendo quando o app é
+// aberto por outro caminho. Cada registro leva o aparelho para o líder ver quem usa cada celular.
+const DEVICE_KEY = 'vammo_device';
+function deviceFromUrl(search) {
+  const q = new URLSearchParams(search || '');
+  if (!q.has('hw_imei') && !q.has('hw_num')) return null;
+  const imei = String(q.get('hw_imei') || '').replace(/\D/g, '');
+  const numero = String(q.get('hw_num') || '').trim().slice(0, 40);
+  const dev = {
+    imei: imei.length >= 14 && imei.length <= 17 ? imei : '',
+    // Arquivo que o Headwind não processou chega com o marcador literal: não é um número de aparelho.
+    numero: numero && numero !== 'DEVICE_NUMBER' ? numero : ''
+  };
+  return dev.imei || dev.numero ? dev : { imei: '', numero: '' };
+}
+function captureDevice() {
+  try {
+    const dev = deviceFromUrl(location.search);
+    if (!dev) return;
+    if (dev.imei || dev.numero) localStorage.setItem(DEVICE_KEY, JSON.stringify({ ...dev, ts: new Date().toISOString() }));
+    const q = new URLSearchParams(location.search);
+    ['hw_imei', 'hw_num', 'hw_v'].forEach(k => q.delete(k));
+    history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash);
+  } catch {}
+}
+function storedDevice() {
+  try {
+    const d = JSON.parse(localStorage.getItem(DEVICE_KEY) || 'null');
+    return d && (d.imei || d.numero) ? { imei: String(d.imei || ''), numero: String(d.numero || '') } : null;
+  } catch { return null; }
+}
+function deviceQuery(dev) {
+  return dev ? '&aparelho_imei=' + encodeURIComponent(dev.imei || '') + '&aparelho_num=' + encodeURIComponent(dev.numero || '') : '';
+}
+captureDevice();
 function emailDisplayName(email) {
   const local = String(email||'').split('@')[0] || '';
   return local.split('.').filter(Boolean).map(p => p.charAt(0).toUpperCase() + p.slice(1)).join(' ');
@@ -1669,6 +1708,8 @@ async function submit() {
     assinatura: S.assinatura || (sigHasData ? true : null),
     nc_count: ncs.length
   };
+  const aparelho = storedDevice();
+  if (aparelho) rec.aparelho = aparelho;
 
   const persisted = await outboxOp('put', rec.id, { rec, criado: Date.now(), ultimo: Date.now(), tentativas: 0 });
   if (!persisted) {
@@ -1769,6 +1810,7 @@ function postCompleto(url, rec) {
     fotos: rec.fotos || {},
     assinatura: rec.assinatura ? true : false
   };
+  if (rec.aparelho) { body.aparelho_imei = rec.aparelho.imei || ''; body.aparelho_num = rec.aparelho.numero || ''; }
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 45000);
   return fetch(url, {
@@ -1977,7 +2019,8 @@ function paramsJSONP(rec) {
     + '&nc_list='   + ncList
     + '&nc_origins=' + encodeURIComponent(JSON.stringify(origins))
     + '&fotos='     + (rec.fotos?.sup?'1':'0') + (rec.fotos?.inf?'1':'0') + (rec.fotos?.elv?'1':'0')
-    + '&assinatura=' + (rec.assinatura?'1':'0');
+    + '&assinatura=' + (rec.assinatura?'1':'0')
+    + deviceQuery(rec.aparelho);
   return params;
 }
 

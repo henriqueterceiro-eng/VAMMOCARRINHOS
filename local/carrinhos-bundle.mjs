@@ -1,13 +1,25 @@
 import fs from 'node:fs/promises';
 import vm from 'node:vm';
 
+// Aparelho do registro (29/12/2026): pares [trecho no ar, trecho remendado], aplicados em ordem.
+// Exportado para o teste partir do código sem o remendo depois que ele já está no ar.
+const CART_DEVICE_ROW = "[id, data.tipo||'', data.carrinho||'', data.turno||'', data.mecanico||'', data.nc_count||0, data.ts||'', fotoSup||'', fotoInf||'', fotoElv||'']";
+export const CART_DEVICE_ANCHORS = Object.freeze([
+  ['shR.appendRow(' + CART_DEVICE_ROW + ');', 'ncDeviceHeader_(shR);\n      shR.appendRow(' + CART_DEVICE_ROW + '.concat(ncDeviceCells_(ncDeviceOf_(data))));'],
+  ['assinatura:!!data.assinatura, ferramentas:ncFlowChecklistFields_(data) };', 'assinatura:!!data.assinatura, ferramentas:ncFlowChecklistFields_(data) };\n  var ncDevice = ncDeviceOf_(data);\n  if (ncDevice.imei || ncDevice.numero) rec.aparelho = ncDevice;'],
+  ['velho.assinatura = !!(velho.assinatura || rec.assinatura);', 'velho.assinatura = !!(velho.assinatura || rec.assinatura);\n      if (rec.aparelho && !velho.aparelho) velho.aparelho = rec.aparelho;'],
+  ["nc_origins:p.nc_origins||'',", "nc_origins:p.nc_origins||'', aparelho_imei:p.aparelho_imei||'', aparelho_num:p.aparelho_num||'',"],
+  ['var rowsRR = shRR.getRange(2, 1, shRR.getLastRow() - 1, 7).getValues();', 'var rowsRR = shRR.getRange(2, 1, shRR.getLastRow() - 1, 7).getValues();\n      var devRR = ncDeviceColumns_(shRR);'],
+  ["mecanico: String(rowRR[4] || '').toLowerCase().trim()\n        });", "mecanico: String(rowRR[4] || '').toLowerCase().trim()\n        });\n        if (devRR && devRR[jRR] && (devRR[jRR][0] || devRR[jRR][1])) { regsRR[regsRR.length - 1].imei = String(devRR[jRR][0] || ''); regsRR[regsRR.length - 1].aparelho = String(devRR[jRR][1] || ''); }"]
+].map(pair => Object.freeze(pair)));
+
 // Keep the existing, privately pulled application intact. Only the dispatchers
 // and the fail-open lock are patched; absence of any anchor stops the release.
 export async function carrinhosBundle(remote) {
   const files = structuredClone(remote.files);
   const main = files.find(file => file.type === 'SERVER_JS' && /function (?:ncLegacyDoGet_|doGet)\(e\)/.test(file.source) && /function salvar\(data\)/.test(file.source));
   if (!main) throw new Error('Não foi encontrado o código principal esperado. Revise a versão remota.');
-  const replacing = new Set(['NcStockDomain','NcStockApi','NcStockStorage','NcChecklist','NcGoogleAuth','NcForge']);
+  const replacing = new Set(['NcStockDomain','NcStockApi','NcStockStorage','NcChecklist','NcGoogleAuth','NcForge','CartDevice']);
   const alreadyPatched = files.some(file => file.name === 'NcStockApi');
   if (!alreadyPatched) {
     if ((main.source.match(/function doGet\(e\)/g) || []).length !== 1 || (main.source.match(/function doPost\(e\)/g) || []).length !== 1) throw new Error('Dispatchers ambíguos.');
@@ -30,6 +42,14 @@ export async function carrinhosBundle(remote) {
   }
   if(main.source.includes('function criaNCs_')&&!main.source.includes('ferramentas:data.ferramentas||{}')&&!main.source.includes('ferramentas:ncFlowChecklistFields_(data)'))throw new Error('O salvamento do checklist mudou. Revise a preservação dos registros com evidência.');
   main.source=main.source.replace('ferramentas:data.ferramentas||{}','ferramentas:ncFlowChecklistFields_(data)');
+  // Aparelho do registro (29/12/2026): IMEI e número do celular no JSON, no fim da aba Registros
+  // (K:L, depois de Foto_Elv) e na leitura por período que o Presence usa para achar quem usa cada celular.
+  if (main.source.includes("aba('Registros'") && !main.source.includes('ncDeviceOf_(')) {
+    for (const [from, to] of CART_DEVICE_ANCHORS) {
+      if (main.source.split(from).length !== 2) throw new Error('O registro de carrinho mudou e a gravação do aparelho não tem onde entrar. Revise antes de publicar: ' + from.slice(0, 70));
+      main.source = main.source.split(from).join(to);
+    }
+  }
   let auth = (await fs.readFile('backend/presence/PhonesAuth.gs', 'utf8'))
     .replaceAll('PhonesDomain.fail', 'ncFlowFail_').replaceAll('PHONES_', 'NC_AUTH_').replaceAll('phones', 'ncAuth')
     .replaceAll('P_()', 'PropertiesService.getScriptProperties()')
@@ -46,7 +66,7 @@ export async function carrinhosBundle(remote) {
     notes.push('NcGoogleAuth mantido como está no ar: o login dos celulares passou a depender de PhonesDomain.');
   }
   const additions = [];
-  for (const name of ['NcStockDomain','NcStockApi','NcStockStorage','NcChecklist']) additions.push({name,type:'SERVER_JS',source:await fs.readFile('backend/carrinhos/'+name+'.gs','utf8')});
+  for (const name of ['NcStockDomain','NcStockApi','NcStockStorage','NcChecklist','CartDevice']) additions.push({name,type:'SERVER_JS',source:await fs.readFile('backend/carrinhos/'+name+'.gs','utf8')});
   additions.push({name:'NcGoogleAuth',type:'SERVER_JS',source:auth});
   additions.push({name:'NcForge',type:'SERVER_JS',source:await fs.readFile('backend/presence/Forge.gs','utf8')});
   const result = files.filter(file => !replacing.has(file.name)).concat(additions);

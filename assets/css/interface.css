@@ -333,6 +333,12 @@ tbody tr:hover { background: #f5fafd; }
 .phone-history-event h3 { font-size: 16px; font-weight: 600; margin-bottom: 8px; }
 .phone-history-event p { margin-bottom: 7px; }
 .phone-history-event strong, .phone-history-meta { font-size: 12px !important; color: var(--gr); }
+.phone-help { display: grid; gap: 10px; margin-top: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.phone-help h3 { font-size: 16px; font-weight: 600; margin: 12px 0 0; }
+.phone-help p { margin: 0; }
+.phone-help-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 14px; }
+.phone-help-found { display: grid; gap: 8px; padding: 13px; background: #edf6fa; border: 1px solid #d1e5ee; border-left: 4px solid var(--az); border-radius: 8px; }
+.phone-help-ok { padding: 12px; background: #eaf6ee; border: 1px solid #c4e2cd; border-radius: 8px; color: #1d5a33; }
 .phones-map iframe { width: 100%; height: min(50dvh, 380px); border: 1px solid var(--bd); border-radius: 9px; margin-bottom: 18px; }
 .phones-map .btn-primary { display: inline-flex; text-decoration: none; min-height: 44px; }
 .phone-pending { border-color: #d6ad69; }

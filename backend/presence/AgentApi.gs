@@ -2,13 +2,19 @@ function agentScopedRecords_(source, actor, selectedBase) {
   if (selectedBase && !PhonesDomain.canSee(actor, selectedBase)) PhonesDomain.fail('FORBIDDEN', 'Você não tem acesso a esta equipe.');
   return source.records.filter(function (record) { return PhonesDomain.canSee(actor, record.base) && (!selectedBase || record.base === selectedBase); });
 }
+// Phone alerts of every base, computed now; writes nothing. Shared by the IAgo and the read-only
+// RDR summary (RdrDesvios.gs, 29/12/2026). services: optional phonesServices_() already built.
+function agentPhoneAlertsNow_(services) {
+  var directory = services ? services.directory : phonesPeopleDirectory_(), repository = services ? services.repository : phonesRepository_();
+  var gateway = services ? services.gateway : phonesGateway_(directory.people), records = repository.records();
+  var devices = gateway.list().map(function (raw) { return PhonesDomain.view(raw, records[String(raw.id)]); });
+  return { devices: devices, alerts: AgentDomain.phoneAlerts(devices, directory.people, Date.now(), agentConfig_().limits), register: directory.register || null };
+}
 function agentInvestigatePhones_(actor,selectedBase) {
   if(selectedBase&&!PhonesDomain.canSee(actor,selectedBase))PhonesDomain.fail('FORBIDDEN','Esta base não está no seu acesso.');
-  var directory = phonesPeopleDirectory_(), repository = phonesRepository_(), gateway = phonesGateway_(directory.people);
-  var records = repository.records();
-  var devices = gateway.list().map(function (raw) { return PhonesDomain.view(raw, records[String(raw.id)]); });
+  var current = agentPhoneAlertsNow_(), devices = current.devices;
   function permitted(base){return PhonesDomain.canSee(actor,base)&&(!selectedBase||selectedBase===base);}
-  var alerts = AgentDomain.phoneAlerts(devices, directory.people, Date.now(), agentConfig_().limits).filter(function (alert) { return permitted(alert.base); });
+  var alerts = current.alerts.filter(function (alert) { return permitted(alert.base); });
   agentSyncAlerts_('phones', alerts, permitted);
   return {devices:devices.filter(function(device){return permitted(device.base);}).length,devicesWithAlerts:Object.keys(alerts.reduce(function(out,alert){out[alert.entityId]=true;return out;},{})).length,alerts:alerts,checkedAt:new Date().toISOString()};
 }

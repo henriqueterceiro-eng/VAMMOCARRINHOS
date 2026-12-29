@@ -19,7 +19,7 @@ if(!release)process.exit(0);
 const backup='local/carrinhos-remote/release-backup';await fs.mkdir(backup,{recursive:true});
 await fs.writeFile(backup+'/content.json',JSON.stringify(remote));await fs.writeFile(backup+'/deployment.json',JSON.stringify(previous));
 await api('/content','PUT',{files});
-const version=await api('/versions','POST',{description:'Carrinhos: NC volta a gravar (serviço do Google Sheets declarado) e a falha mostra o motivo do Google'});
+const version=await api('/versions','POST',{description:'Carrinhos: registro guarda o aparelho (IMEI e número) no fim da aba Registros e na leitura por período'});
 try{
   await api('/deployments/'+deploymentId,'PUT',{deploymentConfig:{...previous.deploymentConfig,versionNumber:version.versionNumber,description:'Gestão de carrinhos · '+new Date().toISOString().slice(0,10)}});
   const base='https://script.google.com/macros/s/'+deploymentId+'/exec';
@@ -36,6 +36,8 @@ try{
     health=await(await fetch(base+'?action=ncFlow.health')).json();
   }
   if(health.sheetsApi!=='ok')throw new Error('O servidor não consegue chamar a API do Google Sheets, então nenhuma etapa de NC seria gravada. Resposta do Google: '+health.sheetsApi);
+  // 29/12/2026: o registro guarda o aparelho (CartDevice.gs). Sem ele no ar, o "IAgo, me ajuda" nunca acha o IMEI.
+  if(health.deviceFields!==true)throw new Error('O servidor não confirmou a gravação do aparelho no registro de carrinho.');
   const denied=await(await fetch(base,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({_action:'ncFlow.list',credential:''})})).json();
   if(denied.error?.code!=='AUTH_REQUIRED')throw new Error('A autenticação não foi confirmada.');
   const old=await(await fetch(base+'?action=reporNC')).json();

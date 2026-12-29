@@ -60,6 +60,8 @@ Validação: `node local/phones-offboarding.test.cjs`, `node local/phones-lifecy
 
 As propriedades existentes `HMDM_URL`, `HMDM_LOGIN`, `HMDM_PASSWORD` e `ONLINE_MIN` continuam válidas. Propriedades opcionais: `CARRINHOS_SHEET_ID`, `CELULARES_SHEET_ID`, `CELULARES_ADMIN_EMAILS`. `METABASE_API_KEY` é necessária para a lista de desligados, único uso do Metabase neste conector (o status de moto por mecânico, `osStatus`, foi desligado em 22/12/2026 e responde `ok: false`); sem ela, a tela avisa que os desligamentos não puderam ser consultados e o recolhimento continua possível com motivo. A conta do conector no Headwind precisa poder criar cadastros (`PUT /rest/private/devices`) para o cadastro com QR. Os escopos Apps Script são os mesmos da implantação anterior.
 
+`phones.investigate` ("IAgo, me ajuda", `PhonesInvestigate.gs`, 29/12/2026) só lê: os check-ins dos carrinhos dos últimos 30 dias (`registrosRange`, que devolve `imei`/`aparelho` quando o check-in veio pelo ícone do Headwind) e o IP da última sincronização do celular. Propriedade opcional `PHONES_BASE_IPS`, um JSON `{"<ip público>":"<base>"}` que diz em qual Wi-Fi de base o celular está. Ela fica fora do código porque este repositório é público. Sem ela, ou com JSON inválido (registrado no log), as pistas usam a base do cadastro do celular.
+
 O GET legado `devices` mantém somente presença, bateria, e-mail, nome do cadastro e última conexão para o encarregado. Coordenadas, serial e IMEI são fornecidos pela API autenticada e filtrada por equipe.
 
 `phonesDiagnostics()` é uma função de leitura para execução no editor Apps Script: informa apenas contagens e não transfere aparelhos. Os testes locais não usam credenciais Headwind nem dados reais.

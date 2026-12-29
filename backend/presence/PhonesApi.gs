@@ -1,15 +1,32 @@
+// One construction of the phone services, shared by the phones screen and the read-only RDR
+// summary (RdrDesvios.gs, 29/12/2026), so both see the same devices.
+function phonesServices_() {
+  var directory = phonesPeopleDirectory_();
+  var repository = phonesRepository_(), gateway = phonesGateway_(directory.people), lifecycle, permittedLifecycleId = '';
+  var app = PhonesDomain.create({ repository: repository, gateway: gateway, directory: function () { return directory.people; },
+    bases: PHONES_BASES, now: function () { return new Date().toISOString(); }, hash: phonesHash_,
+    guardTransfer:function(id){if(lifecycle)lifecycle.guard(id,permittedLifecycleId);},
+    retryFailed:function(operation){return !!permittedLifecycleId&&['MDM_PERMISSION_DENIED','MDM_UNSUPPORTED'].includes(operation.errorCode);} });
+  if(typeof PhonesLifecycle!=='undefined')lifecycle=PhonesLifecycle.create({store:phonesLifecycleRepository_(),lock:repository.lock,hash:phonesHash_,bases:PHONES_BASES,now:function(){return new Date().toISOString();},people:function(){return directory.people;},
+    devices:function(){return app.list({central:true,bases:PHONES_BASES});},fresh:function(user,id){return app.scopeDevice(user,id).device;},transferPending:repository.pendingForDevice,
+    terminated:function(email){return (phonesTerminated_().map||{})[String(email||'').toLowerCase()]||'';},
+    transfer:function(user,input,lifeId){permittedLifecycleId=lifeId;try{return repository.operation(input.operationId)?app.reconcile(user,input.operationId):app.transfer(user,input);}finally{permittedLifecycleId='';}}});
+  return { directory: directory, repository: repository, gateway: gateway, app: app, lifecycle: lifecycle };
+}
+// Owners dismissed in the maintenance register: the phone must be collected within 48 hours.
+// Marks the devices in place and returns the register reading (age, failure, incompleteness).
+function phonesFlagOffboarding_(devices) {
+  var offboarding = phonesTerminated_(), today = phonesToday_();
+  devices.forEach(function (device) {
+    var terminatedAt = device.ownerEmail && (offboarding.map || {})[device.ownerEmail];
+    if (terminatedAt && (!device.lifecycle || device.lifecycle.status === 'normal')) device.offboarding = PhonesOffboarding.flag(terminatedAt, today);
+  });
+  return offboarding;
+}
 function phonesDispatch_(request) {
   try {
-    var actor = phonesActor_(request.credential), directory = phonesPeopleDirectory_();
-    var repository = phonesRepository_(), gateway = phonesGateway_(directory.people), lifecycle, permittedLifecycleId = '';
-    var app = PhonesDomain.create({ repository: repository, gateway: gateway, directory: function () { return directory.people; },
-      bases: PHONES_BASES, now: function () { return new Date().toISOString(); }, hash: phonesHash_,
-      guardTransfer:function(id){if(lifecycle)lifecycle.guard(id,permittedLifecycleId);},
-      retryFailed:function(operation){return !!permittedLifecycleId&&['MDM_PERMISSION_DENIED','MDM_UNSUPPORTED'].includes(operation.errorCode);} });
-    if(typeof PhonesLifecycle!=='undefined')lifecycle=PhonesLifecycle.create({store:phonesLifecycleRepository_(),lock:repository.lock,hash:phonesHash_,bases:PHONES_BASES,now:function(){return new Date().toISOString();},people:function(){return directory.people;},
-      devices:function(){return app.list({central:true,bases:PHONES_BASES});},fresh:function(user,id){return app.scopeDevice(user,id).device;},transferPending:repository.pendingForDevice,
-      terminated:function(email){return (phonesTerminated_().map||{})[String(email||'').toLowerCase()]||'';},
-      transfer:function(user,input,lifeId){permittedLifecycleId=lifeId;try{return repository.operation(input.operationId)?app.reconcile(user,input.operationId):app.transfer(user,input);}finally{permittedLifecycleId='';}}});
+    var actor = phonesActor_(request.credential), services = phonesServices_(), directory = services.directory;
+    var repository = services.repository, gateway = services.gateway, app = services.app, lifecycle = services.lifecycle;
     var action = request._action;
     if (action === 'phones.access') return { ok: true, actor: actor };
     if (action === 'phones.approvers.save') {
@@ -43,11 +60,7 @@ function phonesDispatch_(request) {
         if (pending && !device.lifecyclePending) device.pending = { id: pending.id, actorEmail: pending.actorEmail, canReconcile: actor.central || pending.actorSub === actor.sub };
       });
       // Owners dismissed in the maintenance register: the phone must be collected within 48 hours.
-      var offboarding = lifecycle ? phonesTerminated_() : null, today = offboarding ? phonesToday_() : '';
-      if (offboarding) devices.forEach(function (device) {
-        var terminatedAt = device.ownerEmail && (offboarding.map || {})[device.ownerEmail];
-        if (terminatedAt && (!device.lifecycle || device.lifecycle.status === 'normal')) device.offboarding = PhonesOffboarding.flag(terminatedAt, today);
-      });
+      var offboarding = lifecycle ? phonesFlagOffboarding_(devices) : null;
       var recipients = directory.people.filter(function (person) {
         return person.active && (actor.central || !person.base || actor.bases.indexOf(person.base) >= 0) && (!selectedBase || !person.base || person.base === selectedBase);
       }).map(function(person){return Object.assign({},person,{deviceName:PhonesDomain.nameFromEmail(person.email)});});
@@ -57,6 +70,8 @@ function phonesDispatch_(request) {
         enrollment: !!actor.central && !!lifecycle };
     }
     if (action === 'phones.history') return { ok: true, history: app.history(actor, request.deviceId) };
+    // "IAgo, me ajuda": quem está usando este celular (PhonesInvestigate.gs). Só leitura.
+    if (action === 'phones.investigate') return Object.assign({ ok: true }, phonesInvestigate_(actor, services, String(request.deviceId || '')));
     if (action === 'phones.location') {
       if(lifecycle)lifecycle.guard(String(request.deviceId||''));
       var before = app.scopeDevice(actor,request.deviceId);

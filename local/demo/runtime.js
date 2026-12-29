@@ -81,6 +81,11 @@
       return {ok:true,devices,people:state.people.filter(p=>PhonesDomain.canSee(user,p.base)&&(!base||p.base===base)),actor:user,bases:user.bases,serverTime:new Date().toISOString(),locationCacheSeconds:300};
     }
     if(input._action==='phones.history')return {ok:true,history:app.history(user,input.deviceId)};
+    // "IAgo, me ajuda": a mesma regra do servidor (PhonesInvestigate.gs) sobre os registros fictícios.
+    if(input._action==='phones.investigate'){
+      const scoped=app.scopeDevice(user,input.deviceId),regs=state.records.map(r=>({ts:r.ts,tipo:r.tipo,carrinho:r.carrinho,mecanico:r.mecanico,imei:r.aparelho?.imei||'',aparelho:r.aparelho?.numero||''}));
+      return {ok:true,...PhonesInvestigate.analyze({device:scoped.device,regs,devices:app.list({central:true,bases:PhonesDomain.BASES||user.bases}),people:state.people,canSee:b=>PhonesDomain.canSee(user,b),now:Date.now(),days:30})};
+    }
     if(input._action==='phones.location')return {ok:true,device:app.scopeDevice(user,input.deviceId).device};
     if(input._action==='phones.transfer'||input._action==='phones.reconcile'){
       const result=input._action==='phones.transfer'?app.transfer(user,input):app.reconcile(user,input.operationId);save(state);return {ok:true,...result};

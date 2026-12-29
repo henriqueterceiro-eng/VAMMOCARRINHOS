@@ -115,12 +115,18 @@ function agentReadOpenNCs_(book) {
   return Object.keys(groups).map(function(key){return groups[key];}).sort(function(a,b){return (Date.parse(a.ts)||0)-(Date.parse(b.ts)||0)||a.carrinho.localeCompare(b.carrinho)||a.ferramenta.localeCompare(b.ferramenta);});
 }
 function agentOpenCartNCs_(cart) { return agentReadOpenNCs_().filter(function(nc){return nc.carrinho===AgentDomain.cart(cart);}); }
-function agentBaseNCs_(actor,selectedBase) {
-  if(selectedBase&&!PhonesDomain.canSee(actor,selectedBase))PhonesDomain.fail('FORBIDDEN','Esta base não está no seu acesso.');
-  var book=SpreadsheetApp.openById(P_().getProperty('CARRINHOS_SHEET_ID')||PHONES_CARRINHOS_SHEET),sheet=book.getSheetByName('Carrinhos'),bases={};
+// The base of a cart: the Carrinhos sheet, else the cart prefix. One rule for the open NCs and the
+// day-by-day movement of the RDR (RdrDesvios.gs).
+function agentCartBaseOf_(book) {
+  var sheet=book.getSheetByName('Carrinhos'),bases={};
   if(!sheet)PhonesDomain.fail('NC_SOURCE_UNAVAILABLE','O cadastro de bases dos carrinhos não pôde ser consultado.');
   if(sheet.getLastRow()>1)sheet.getRange(2,1,sheet.getLastRow()-1,2).getValues().forEach(function(row){bases[AgentDomain.cart(row[0])]=String(row[1]||'');});
-  return agentReadOpenNCs_(book).map(function(nc){return Object.assign({},nc,{base:bases[nc.carrinho]||AgentDomain.base(nc.carrinho)});}).filter(function(nc){return nc.base&&PhonesDomain.canSee(actor,nc.base)&&(!selectedBase||nc.base===selectedBase);});
+  return function(cart){return bases[cart]||AgentDomain.base(cart);};
+}
+function agentBaseNCs_(actor,selectedBase) {
+  if(selectedBase&&!PhonesDomain.canSee(actor,selectedBase))PhonesDomain.fail('FORBIDDEN','Esta base não está no seu acesso.');
+  var book=SpreadsheetApp.openById(P_().getProperty('CARRINHOS_SHEET_ID')||PHONES_CARRINHOS_SHEET),baseOf=agentCartBaseOf_(book);
+  return agentReadOpenNCs_(book).map(function(nc){return Object.assign({},nc,{base:baseOf(nc.carrinho)});}).filter(function(nc){return nc.base&&PhonesDomain.canSee(actor,nc.base)&&(!selectedBase||nc.base===selectedBase);});
 }
 function agentFacts_(records, store, cfg) {
   var saved = store.all('Agente_Analises'), out = {};
