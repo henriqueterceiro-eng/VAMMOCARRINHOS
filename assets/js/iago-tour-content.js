@@ -41,7 +41,7 @@
   ];
   function steps(topic,visibleMenu){
     const source=topic==='phones'?phones:topic==='carts'?carts:topic==='menus'?menus:[];
-    return source.filter(step=>topic!=='menus'||!visibleMenu||visibleMenu(step.target)).map(step=>({...step}));
+    return source.map((step,index)=>({...step,audioId:topic+'-'+index})).filter(step=>topic!=='menus'||!visibleMenu||visibleMenu(step.target));
   }
   root.VammoIagoLessons={topics,steps};
 })(window);

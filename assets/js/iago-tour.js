@@ -17,30 +17,35 @@
     if(want&&!element.classList.contains('open'))window.openSidebar?.();
     if(!want&&element.classList.contains('open'))window.closeSidebar?.();
   }
-  function stopSpeech(state){if(state?.utterance){state.utterance.onend=null;state.utterance.onerror=null;window.speechSynthesis?.cancel();state.utterance=null;}}
+  function stopSpeech(state){state?.audio?.stop();}
+  function soundStatus(state,status){
+    if(active!==state||!state.nodes)return;state.audioStatus=status;
+    const messages={loading:'Preparando voz do IAgo…',playing:'IAgo está falando · voz de IA',ended:'Narração concluída · voz de IA',blocked:'O navegador pausou o áudio.',error:'Não foi possível carregar a voz. Acompanhe pelo texto.',unavailable:'Áudio indisponível neste navegador.'};
+    state.nodes.audioStatus.textContent=state.muted?'Narração silenciada':messages[status]||'Voz do IAgo · gerada por IA';
+    const failed=['blocked','error','unavailable'].includes(status)&&!state.muted;
+    state.nodes.voice.textContent=failed?'Tentar ouvir':state.muted?'Ativar som':'Silenciar';
+    state.nodes.voice.setAttribute('aria-label',failed?'Tentar ouvir a narração do IAgo':state.muted?'Ativar som do IAgo':'Silenciar narração do IAgo');
+    state.nodes.voice.dataset.muted=String(state.muted);
+  }
   function speak(){
-    const state=active;if(!state?.voice||!state.lesson)return;
-    stopSpeech(state);
-    try{
-      const lesson=state.lesson,utterance=new SpeechSynthesisUtterance(lesson.title+'. '+lesson.text+' Exemplo: '+lesson.example);
-      utterance.lang='pt-BR';utterance.rate=1;
-      const voices=speechSynthesis.getVoices();utterance.voice=voices.find(voice=>/^pt[-_]BR$/i.test(voice.lang))||voices.find(voice=>/^pt\b/i.test(voice.lang))||null;
-      utterance.onend=()=>{if(active===state)state.utterance=null;};
-      utterance.onerror=()=>{if(active===state){state.utterance=null;state.voice=false;state.nodes.voice.checked=false;state.nodes.hint.hidden=false;state.nodes.hint.textContent='A leitura em voz alta não está disponível agora. Você pode acompanhar as explicações pelo texto.';}};
-      state.utterance=utterance;speechSynthesis.speak(utterance);
-    }catch(_){state.voice=false;state.nodes.voice.checked=false;}
+    const state=active;if(!state||state.muted||!state.lesson)return;
+    if(state.audio)state.audio.play(state.lesson.audioId);else soundStatus(state,'unavailable');
   }
   function create(state){
     const dialog=document.createElement('dialog');dialog.id='iago-tour';dialog.className='iago-tour';
     dialog.setAttribute('aria-labelledby','iago-tour-title');dialog.setAttribute('aria-describedby','iago-tour-text iago-tour-example-text');
-    dialog.innerHTML='<div class="iago-tour-shade top" aria-hidden="true"></div><div class="iago-tour-shade left" aria-hidden="true"></div><div class="iago-tour-shade right" aria-hidden="true"></div><div class="iago-tour-shade bottom" aria-hidden="true"></div><div class="iago-tour-focus" aria-hidden="true"></div><section class="iago-tour-coach"><header><img src="assets/img/iago-avatar.png" width="44" height="44" alt=""><div><span>IAgo · Treinamento</span><h2 id="iago-tour-title"></h2></div><button type="button" data-tour="exit" aria-label="Sair do treinamento">×</button></header><p id="iago-tour-progress" class="iago-tour-progress"></p><div class="iago-tour-body"><p id="iago-tour-text"></p><div class="iago-tour-example"><strong>Exemplo de treinamento</strong><p id="iago-tour-example-text"></p></div><p id="iago-tour-hint" class="iago-tour-hint" hidden></p></div><footer><label class="iago-tour-voice"><input type="checkbox" id="iago-tour-voice"> Ouvir explicações</label><div class="iago-tour-buttons"><button type="button" data-tour="back">Anterior</button><button type="button" class="primary" data-tour="next">Próximo</button></div></footer></section><span class="iago-tour-sr" id="iago-tour-live" aria-live="polite"></span>';
+    dialog.innerHTML='<div class="iago-tour-shade top" aria-hidden="true"></div><div class="iago-tour-shade left" aria-hidden="true"></div><div class="iago-tour-shade right" aria-hidden="true"></div><div class="iago-tour-shade bottom" aria-hidden="true"></div><div class="iago-tour-focus" aria-hidden="true"></div><section class="iago-tour-coach"><header><img src="assets/img/iago-avatar.png" width="44" height="44" alt=""><div><span>IAgo · Treinamento</span><h2 id="iago-tour-title"></h2></div><button type="button" data-tour="exit" aria-label="Sair do treinamento">×</button></header><p id="iago-tour-progress" class="iago-tour-progress"></p><div class="iago-tour-body"><p id="iago-tour-text"></p><div class="iago-tour-example"><strong>Exemplo de treinamento</strong><p id="iago-tour-example-text"></p></div><p id="iago-tour-hint" class="iago-tour-hint" hidden></p></div><footer><div class="iago-tour-audio-row"><p id="iago-tour-audio-status" role="status"></p><button type="button" class="iago-tour-voice" id="iago-tour-voice">Silenciar</button></div><div class="iago-tour-buttons"><button type="button" data-tour="back">Anterior</button><button type="button" class="primary" data-tour="next">Próximo</button></div></footer></section><span class="iago-tour-sr" id="iago-tour-live" aria-live="polite"></span>';
     document.body.append(dialog);document.documentElement.classList.add('iago-tour-running');
-    const nodes={coach:dialog.querySelector('.iago-tour-coach'),ring:dialog.querySelector('.iago-tour-focus'),title:$('iago-tour-title'),text:$('iago-tour-text'),example:$('iago-tour-example-text'),progress:$('iago-tour-progress'),hint:$('iago-tour-hint'),voice:$('iago-tour-voice'),live:$('iago-tour-live'),back:dialog.querySelector('[data-tour="back"]'),next:dialog.querySelector('[data-tour="next"]'),shades:[...dialog.querySelectorAll('.iago-tour-shade')]};
+    const nodes={coach:dialog.querySelector('.iago-tour-coach'),ring:dialog.querySelector('.iago-tour-focus'),title:$('iago-tour-title'),text:$('iago-tour-text'),example:$('iago-tour-example-text'),progress:$('iago-tour-progress'),hint:$('iago-tour-hint'),voice:$('iago-tour-voice'),audioStatus:$('iago-tour-audio-status'),live:$('iago-tour-live'),back:dialog.querySelector('[data-tour="back"]'),next:dialog.querySelector('[data-tour="next"]'),shades:[...dialog.querySelectorAll('.iago-tour-shade')]};
     state.dialog=dialog;state.nodes=nodes;
     nodes.title.textContent=state.lessons[0].title;nodes.text.textContent=state.lessons[0].text;nodes.example.textContent=state.lessons[0].example;
-    nodes.voice.closest('label').hidden=!(window.speechSynthesis&&window.SpeechSynthesisUtterance);
-    nodes.voice.checked=state.voice;
-    nodes.voice.addEventListener('change',()=>{state.voice=nodes.voice.checked;try{localStorage.setItem('vammo_iago_tour_voice',String(state.voice));}catch(_){}if(state.voice)speak();else stopSpeech(state);});
+    soundStatus(state,'idle');
+    nodes.voice.addEventListener('click',()=>{
+      const failed=['blocked','error','unavailable'].includes(state.audioStatus)&&!state.muted;
+      state.muted=failed?false:!state.muted;
+      try{localStorage.setItem('vammo_iago_tour_muted',String(state.muted));}catch(_){}
+      if(state.muted){stopSpeech(state);soundStatus(state,'idle');}else{state.audio?.unlock();if(!state.loading)speak();else soundStatus(state,'idle');}
+    });
     dialog.addEventListener('click',event=>{const action=event.target.closest('[data-tour]')?.dataset.tour;if(action==='exit')finish({completed:false});if(action==='back'&&!state.loading)go(state.index-1);if(action==='next'&&!state.loading){if(state.index===state.lessons.length-1)finish({completed:true});else go(state.index+1);}});
     dialog.addEventListener('cancel',event=>{event.preventDefault();finish({completed:false});});
     dialog.addEventListener('keydown',event=>{
@@ -83,6 +88,7 @@
   async function go(index){
     const state=active;if(!state||index<0||index>=state.lessons.length)return;
     state.sequence++;const sequence=state.sequence;state.index=index;state.lesson=state.lessons[index];state.loading=true;stopSpeech(state);
+    soundStatus(state,'idle');if(!state.muted)state.audio?.prepare(state.lesson.audioId);
     const lesson=state.lesson,nodes=state.nodes;
     nodes.title.textContent=lesson.title;nodes.text.textContent=lesson.text;nodes.example.textContent=lesson.example;
     nodes.progress.textContent=state.topic.label+' · Passo '+(index+1)+' de '+state.lessons.length;
@@ -106,7 +112,7 @@
     position();state.loading=false;nodes.back.disabled=index===0;nodes.next.disabled=false;nodes.next.focus({preventScroll:true});speak();
   }
   function finish({completed=false,notify=true,restore=true}={}){
-    const state=active;if(!state)return;active=null;state.sequence++;stopSpeech(state);state.observer?.disconnect();state.resize?.disconnect();if(frame)cancelAnimationFrame(frame);frame=0;
+    const state=active;if(!state)return;active=null;state.sequence++;state.audio?.close();state.observer?.disconnect();state.resize?.disconnect();if(frame)cancelAnimationFrame(frame);frame=0;
     if(state.dialog.open)state.dialog.close();state.dialog.remove();document.documentElement.classList.remove('iago-tour-running');
     const sameOwner=(typeof getStoredAuth!=='function'?'':getStoredAuth()?.email||'')===state.owner;
     if(restore&&sameOwner&&!gateVisible()){
@@ -122,9 +128,9 @@
     if(openDialog)return {ok:false,message:'Conclua ou feche a janela aberta antes de começar o tour. O formulário permanece como está.'};
     const topic=window.VammoIagoLessons?.topics.find(item=>item.id===topicId),lessons=window.VammoIagoLessons?.steps(topicId,selector=>!!find(selector))||[];
     if(!topic||!lessons.length)return {ok:false,message:'Este tema não está disponível para o seu perfil agora.'};
-    let voice=false;try{voice=localStorage.getItem('vammo_iago_tour_voice')==='true';}catch(_){}
-    const state={topic,lessons,index:0,sequence:0,loading:false,voice:voice&&!!window.speechSynthesis,owner:typeof getStoredAuth==='function'?getStoredAuth()?.email||'':'',originalPanel:document.querySelector('.panel.active')?.id.replace(/^panel-/,''),sidebarOpen:$('sidebar')?.classList.contains('open'),navScroll:document.querySelector('#sidebar .nav')?.scrollTop||0,scrollX:window.scrollX,scrollY:window.scrollY};
-    active=state;create(state);go(0);return {ok:true};
+    let muted=false;try{muted=localStorage.getItem('vammo_iago_tour_muted')==='true';}catch(_){}
+    const state={topic,lessons,index:0,sequence:0,loading:false,muted,owner:typeof getStoredAuth==='function'?getStoredAuth()?.email||'':'',originalPanel:document.querySelector('.panel.active')?.id.replace(/^panel-/,''),sidebarOpen:$('sidebar')?.classList.contains('open'),navScroll:document.querySelector('#sidebar .nav')?.scrollTop||0,scrollX:window.scrollX,scrollY:window.scrollY};
+    active=state;create(state);state.audio=window.VammoIagoAudio?.create({onStatus:status=>soundStatus(state,status)});if(!muted)state.audio?.unlock();go(0);return {ok:true};
   }
   window.addEventListener('resize',schedule);window.addEventListener('scroll',schedule,true);window.visualViewport?.addEventListener('resize',schedule);
   document.addEventListener('transitionend',event=>{if(event.target.id==='sidebar')schedule();});

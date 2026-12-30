@@ -9,7 +9,7 @@ async page=>{
     return route.fallback();
   });
   await page.setViewportSize({width:1440,height:1000});
-  await page.evaluate(()=>localStorage.setItem('vammo_iago_tour_voice','false'));
+  await page.evaluate(()=>localStorage.setItem('vammo_iago_tour_muted','true'));
   const login=page.getByRole('button',{name:'Entrar para teste',exact:true});if(await login.isVisible())await login.click();
   await page.evaluate(async()=>{await VammoPhones.refresh();showPanel('dashboard')});
   await page.getByRole('button',{name:'Conversar com IAgo',exact:true}).click();
@@ -49,17 +49,26 @@ async page=>{
   check('typing the training request uses the local menu without an AI request',await page.locator('#iago-training-choices [data-iago-topic]').count()===3&&(await page.evaluate(()=>window.__qaChatCalls())).length===chatBefore);
   await page.locator('#iago-chat-input').fill('gestão de celulares');await page.locator('#iago-chat-input').press('Enter');await ready();
   check('a typed topic starts the same highlighted lesson',await page.evaluate(()=>VammoIagoTour.active().topic)==='phones');await page.keyboard.press('Escape');
-  // Voice is user controlled. Capture native utterance text without playing audio.
-  await page.evaluate(()=>{window.__qaOriginalSpeech=speechSynthesis;window.__qaSpoken=[];window.__qaCancelCount=0;Object.defineProperty(window,'speechSynthesis',{configurable:true,value:{getVoices:()=>[],speak:utterance=>window.__qaSpoken.push({text:utterance.text,lang:utterance.lang}),cancel:()=>window.__qaCancelCount++}});localStorage.setItem('vammo_iago_tour_voice','false')});
-  await topic('carts');check('voice starts disabled',!await page.locator('#iago-tour-voice').isChecked());await page.locator('#iago-tour-voice').check();
-  check('voice reads the explanation and example in Portuguese',await page.evaluate(()=>__qaSpoken.length===1&&__qaSpoken[0].lang==='pt-BR'&&__qaSpoken[0].text.includes('Exemplo:')));
-  await next().click();await ready();check('enabled voice follows the next step',await page.evaluate(()=>__qaSpoken.length)===2);
+  // Automatic recorded narration. The old opt-in preference must not keep the new tour silent.
+  await page.evaluate(()=>{window.__qaOriginalAudio=VammoIagoAudio;window.__qaSpoken=[];window.__qaCancelCount=0;window.__qaCloseCount=0;window.__qaAudioFail=false;window.VammoIagoAudio={create({onStatus}){return{unlock(){},prepare(){},play(id){__qaSpoken.push(id);onStatus(__qaAudioFail?'error':'playing')},stop(){__qaCancelCount++},close(){__qaCloseCount++}}}};localStorage.removeItem('vammo_iago_tour_muted');localStorage.setItem('vammo_iago_tour_voice','false')});
+  await topic('carts');
+  check('narration starts on topic selection with no extra click',await page.evaluate(()=>__qaSpoken.length===1&&__qaSpoken[0]==='carts-0')&&await page.getByRole('button',{name:'Silenciar narração do IAgo',exact:true}).isVisible());
+  await next().click();await ready();check('automatic narration follows the next highlighted step',await page.evaluate(()=>__qaSpoken.length===2&&__qaSpoken[1]==='carts-1'));
+  await page.locator('#iago-tour-voice').click();const stopped=await page.evaluate(()=>__qaCancelCount);await next().click();await ready();
+  check('Silenciar stops speech and keeps later steps silent',await page.evaluate(()=>__qaSpoken.length===2)&&stopped>=2&&await page.getByRole('button',{name:'Ativar som do IAgo',exact:true}).isVisible());
+  await page.keyboard.press('Escape');await topic('carts');
+  check('an explicit mute choice survives reopening the tour',await page.evaluate(()=>__qaSpoken.length===2)&&await page.locator('#iago-tour-voice').getAttribute('data-muted')==='true');
+  await page.locator('#iago-tour-voice').click();check('Ativar som resumes the current lesson',await page.evaluate(()=>__qaSpoken.length===3&&__qaSpoken.at(-1)==='carts-0'));
   await page.keyboard.press('Escape');await page.waitForFunction(()=>!document.getElementById('iago-tour'));
-  check('Escape stops narration and exits the guide',await page.evaluate(()=>__qaCancelCount>=2));
-  await page.evaluate(()=>{Object.defineProperty(window,'speechSynthesis',{configurable:true,value:window.__qaOriginalSpeech});localStorage.setItem('vammo_iago_tour_voice','false')});
-  await page.evaluate(()=>Object.defineProperty(window,'speechSynthesis',{configurable:true,value:undefined}));await topic('carts');
-  check('browsers without narration retain the full text tour',await page.locator('.iago-tour-voice').isHidden()&&(await page.locator('#iago-tour-text').textContent()).length>0);await page.keyboard.press('Escape');
-  await page.evaluate(()=>Object.defineProperty(window,'speechSynthesis',{configurable:true,value:window.__qaOriginalSpeech}));
+  check('Escape closes the narrator and exits the guide',await page.evaluate(()=>__qaCloseCount===2));
+  await page.evaluate(()=>window.__qaAudioFail=true);await topic('phones');
+  check('an audio failure preserves the text, example and navigation',await page.getByRole('button',{name:'Tentar ouvir a narração do IAgo',exact:true}).isVisible()&&(await page.locator('#iago-tour-example-text').textContent()).length>0&&await next().isEnabled());
+  await page.evaluate(()=>window.__qaAudioFail=false);await page.locator('#iago-tour-voice').click();
+  check('retrying a failed clip resumes without a new tour',await page.locator('#iago-tour-audio-status').textContent()==='IAgo está falando · voz de IA');await page.keyboard.press('Escape');
+  await page.evaluate(()=>{window.VammoIagoAudio=__qaOriginalAudio;window.__qaOriginalSpeech=speechSynthesis;Object.defineProperty(window,'speechSynthesis',{configurable:true,value:undefined});localStorage.removeItem('vammo_iago_tour_muted')});
+  await topic('carts');await page.waitForFunction(()=>document.getElementById('iago-tour-audio-status')?.textContent==='IAgo está falando · voz de IA');
+  check('real packaged MP3 plays without browser speech synthesis',await page.locator('#iago-tour-voice').textContent()==='Silenciar');await page.keyboard.press('Escape');
+  await page.evaluate(()=>{Object.defineProperty(window,'speechSynthesis',{configurable:true,value:window.__qaOriginalSpeech});localStorage.setItem('vammo_iago_tour_muted','true')});
   // Keyboard remains in the native dialog; mobile coach and selected input stay visible.
   for(const width of [390,360]){
     await page.setViewportSize({width,height:844});await topic('phones');
