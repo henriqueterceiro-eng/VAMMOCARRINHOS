@@ -33,6 +33,7 @@
         $('agent-coverage').textContent = data.coverage.analyzed + ' de ' + data.coverage.records + ' registros analisados no período de ' + config.lookbackDays + ' dias · ' + data.coverage.failed + ' com falha.';
         $('agent-vision-status').textContent = config.visionReady ? 'IA disponível por solicitação · até ' + (config.perClickLimit || 2) + ' registros por acionamento · limite diário da operação: ' + config.dailyLimit + '.' : 'Análise visual aguardando configuração. Consultar fotos e histórico não aciona a IA.';
         if (data.sourceError || data.sourceWarnings) message(data.sourceError || 'Há registros com dados incompletos ou horários inconsistentes. Eles não serão tratados como evidência visual confirmada.', 'warning');
+        document.dispatchEvent(new Event('vammo:agent-updated'));
       } catch (error) { if (generation !== state.generation) return; if (error.code === 'AUTH_REQUIRED') auth(); else message((state.data ? 'Não foi possível atualizar. Exibindo a última consulta. ' : '') + error.message, 'error'); }
       finally { if (generation === state.generation) { state.loading = null; $('agent-refresh').disabled = false; } }
     })();
@@ -42,7 +43,7 @@
     if (!state.data) return;
     const base = $('agent-base').value, category = $('agent-category').value, status = $('agent-status').value, query = $('agent-search').value.toLowerCase().trim();
     const scoped = state.data.alerts.filter(alert => !base || alert.base === base), active = scoped.filter(alert => alert.active && alert.reviewStatus !== 'checked');
-    const summaries = [ { value: active.length, label: 'Pedem atenção', detail: 'Avisos para o líder conferir' }, { value: active.filter(a => a.severity === 'critical').length, label: 'Prioridade alta', detail: 'Posse e cadastro dos aparelhos' }, { value: active.filter(a => a.category === 'tools').length, label: 'Ferramentas', detail: 'Evidências para investigação' }, { value: active.filter(a => a.category === 'phones').length, label: 'Celulares', detail: 'Conexão, carga e responsáveis' } ];
+    const summaries = [ { value: active.length, label: 'Pedem atenção', detail: 'Avisos para o líder conferir' }, { value: active.filter(a => a.severity === 'critical').length, label: 'Prioridade alta', detail: 'Posse e cadastro dos aparelhos' }, { value: active.filter(a => a.category === 'tools').length, label: 'Ferramentas', detail: 'Evidências para investigação' }, { value: active.filter(a => ['phones','access'].includes(a.category)).length, label: 'Celulares e acessos', detail: 'Conexão, responsáveis e logins' } ];
     $('agent-stats').innerHTML = summaries.map(item => '<div class="agent-stat"><span>' + item.label + '</span><strong>' + item.value + '</strong><small>' + item.detail + '</small></div>').join('');
     $('nav-agent-count').textContent = active.length || '';
     const visible = scoped.filter(alert => (!category || alert.category === category) && (status === 'all' || status === 'cleared' ? status === 'all' || !alert.active : alert.active && (status === 'active' ? alert.reviewStatus !== 'checked' : alert.reviewStatus === status)) && (!query || [alert.title, alert.entityId, alert.tool, alert.detail, alert.base].join(' ').toLowerCase().includes(query)));
@@ -90,7 +91,13 @@
   async function queue() { if (state.report && !state.busy) return investigateCart(state.report.report.cart); }
   function review(id) {
     const alert = state.data.alerts.find(item => item.id === id); if (!alert) return;
+    if($('agent-dialog').parentElement!==document.body)document.body.append($('agent-dialog'));
     $('agent-dialog-content').innerHTML = '<div class="phone-dialog-heading"><h2 id="agent-dialog-title">Registrar conferência</h2><button type="button" data-agent="close" aria-label="Fechar conferência">×</button></div><p>' + esc(alert.title) + '</p><form id="agent-review-form"><label>Situação<select id="agent-review-status"><option value="in_review">Estou conferindo</option><option value="checked">Conferência realizada</option></select></label><label>O que foi conferido?<textarea id="agent-review-note" required minlength="3" maxlength="1000" placeholder="Ex.: aparelho localizado no armário e colocado para carregar"></textarea></label><p id="agent-review-error" role="status"></p><button class="btn-primary" type="submit">Salvar conferência</button></form>';
+    if(alert.category==='access'){
+      const proof=alert.evidence||{},details=document.createElement('div');details.className='cart-access-evidence';
+      details.innerHTML='<p>'+esc(alert.detail)+'</p><dl><dt>Carrinho</dt><dd>'+esc(alert.entityId)+'</dd><dt>Login do registro</dt><dd>'+esc(proof.loginEmail)+'</dd><dt>Registro</dt><dd>'+esc(date(proof.recordAt))+'</dd><dt>Aparelho informado</dt><dd>'+esc(proof.number||'Sem nome informado')+'</dd><dt>IMEI informado</dt><dd>'+esc(proof.imei)+'</dd><dt>Responsável no cadastro consultado</dt><dd>'+esc(proof.otherBase?'Vínculo de outra base':proof.ownerEmail||'Não identificado')+'</dd><dt>Cadastro consultado em</dt><dd>'+esc(date(proof.checkedAt))+'</dd></dl><p>Confira o aparelho com o colaborador antes de concluir. O identificador foi informado pelo app no registro.</p>';
+      $('agent-review-form').before(details);$('agent-review-note').placeholder='Ex.: conferi o aparelho e orientei o colaborador a usar seu próprio login.';
+    }
     $('agent-review-form').addEventListener('submit', async event => {
       event.preventDefault(); if (state.busy) return; state.busy = true; const button = event.target.querySelector('button'); button.disabled = true;
       try { await api('review', { alertId: id, expectedVersion: alert.version, reviewStatus: $('agent-review-status').value, note: $('agent-review-note').value.trim() }); $('agent-dialog').close(); await refresh(); message('Conferência registrada com seu nome e horário.', 'success'); }
@@ -261,5 +268,8 @@
     return {pending:[...state.pending.values()].some(item=>item.cart===cart)};
   }
   function openPhone(id){showPanel('frota');return VammoPhones.refresh().then(()=>{$('phones-search').value=String(id||'');VammoPhones.render();if($('panel-frota').classList.contains('active')&&(!$('iago-chat')||$('iago-chat').hidden))$('phones-search').focus({preventScroll:true});});}
-  window.VammoAgent = { refresh, render, scan, investigate, investigateCart,runInvestigation,openPhone,pendingFor:cart=>[...state.pending.values()].some(item=>item.cart===cart),renderTools, changeBase() { state.investigation++; state.dossier = null; state.report = null; $('agent-report').hidden = true; $('agent-cart-report').hidden = true; render(); renderCatalog(); }, saveSettings };
+  window.VammoAgent = { refresh, render, scan, investigate, investigateCart,runInvestigation,openPhone,
+    accessAlerts:cart=>(state.data?.alerts||[]).filter(alert=>alert.category==='access'&&alert.active&&alert.reviewStatus!=='checked'&&(!cart||alert.entityId===cart)),
+    accessStatus:()=>!state.data?'Conferência de acessos aguardando atualização.':state.data.sourceError||(!state.data.accessChecks?'Conferência de acessos aguardando atualização do servidor.':'Pendências de acesso atualizadas em '+date(state.data.serverTime)+'.'),
+    reviewAccess:id=>review(id),pendingFor:cart=>[...state.pending.values()].some(item=>item.cart===cart),renderTools, changeBase() { state.investigation++; state.dossier = null; state.report = null; $('agent-report').hidden = true; $('agent-cart-report').hidden = true; render(); renderCatalog(); }, saveSettings };
 })();

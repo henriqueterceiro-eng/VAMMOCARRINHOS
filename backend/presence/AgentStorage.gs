@@ -71,13 +71,16 @@ function agentSource_() {
   if (!tab || !jsonTab) PhonesDomain.fail('RECORDS_UNAVAILABLE', 'O histórico completo de carrinhos não está disponível.');
   var cartBases = {}, records = [], byId = {}, malformed = 0, timestampConflicts = 0, now = Date.now(), start = now - cfg.lookbackDays * 86400000;
   if (carts) carts.getDataRange().getValues().slice(1).forEach(function (row) { cartBases[AgentDomain.cart(row[0])] = String(row[1] || ''); });
-  if (tab.getLastRow() > 1) tab.getRange(2, 1, tab.getLastRow() - 1, 10).getValues().forEach(function (row) {
+  var recordColumns = typeof tab.getLastColumn === 'function' && tab.getLastColumn() >= 12 ? 12 : 10;
+  if (tab.getLastRow() > 1) tab.getRange(2, 1, tab.getLastRow() - 1, recordColumns).getValues().forEach(function (row) {
     var ts = row[6] instanceof Date ? row[6].toISOString() : String(row[6] || ''), time = Date.parse(ts), name = AgentDomain.cart(row[2]);
     if (!Number.isFinite(time) || time > now + 300000) { malformed++; return; }
     if (time < start || !row[0] || ['checkin', 'checkout'].indexOf(String(row[1])) < 0) return;
     var base = cartBases[name] || AgentDomain.base(name);
     byId[String(row[0])] = { id: String(row[0]), ts: ts, tipo: String(row[1]), carrinho: name, base: base, mecanico: String(row[4] || ''), nc_count: Number(row[5]) || 0,
       fotos: { sup: String(row[7] || ''), inf: String(row[8] || ''), elv: String(row[9] || '') }, ferramentas: {} };
+    var imei = String(row[10] || '').replace(/\D/g, '');
+    if (/^\d{14,17}$/.test(imei)) byId[String(row[0])].aparelho = { imei: imei, numero: String(row[11] || '').slice(0, 80) };
   });
   if (jsonTab.getLastRow() > 1) jsonTab.getRange(2, 1, jsonTab.getLastRow() - 1, 2).getValues().forEach(function (row) {
     var record = byId[String(row[0])]; if (!record) return;
@@ -88,12 +91,18 @@ function agentSource_() {
       record.ferramentas = data.ferramentas && typeof data.ferramentas === 'object' && !Array.isArray(data.ferramentas) ? data.ferramentas : {};
       ['sup', 'inf', 'elv'].forEach(function (slot) { if (!agentPhotoId_(record.fotos[slot]) && agentPhotoId_(data.fotos?.[slot])) record.fotos[slot] = data.fotos[slot]; });
       record.forced = data.forced === true;
+      var imei = String(data.aparelho && data.aparelho.imei || '').replace(/\D/g, '');
+      if (/^\d{14,17}$/.test(imei)) {
+        if (record.aparelho && record.aparelho.imei !== imei) { record.integrityIssue = true; malformed++; }
+        else if (!record.aparelho) record.aparelho = { imei: imei, numero: String(data.aparelho.numero || '').slice(0, 80) };
+      }
     } catch (_) { malformed++; record.integrityIssue = true; }
   });
   Object.keys(byId).forEach(function (id) {
     var record = byId[id];
     ['sup', 'inf', 'elv'].forEach(function (slot) { if (!agentPhotoId_(record.fotos[slot])) record.fotos[slot] = ''; });
-    record.sourceHash = phonesHash_(JSON.stringify(record)); records.push(record);
+    var visualRecord = Object.assign({}, record); delete visualRecord.aparelho;
+    record.sourceHash = phonesHash_(JSON.stringify(visualRecord)); records.push(record);
   });
   records.sort(function (a, b) { return Date.parse(a.ts) - Date.parse(b.ts) || a.id.localeCompare(b.id); });
   return { records: records, cartBases: cartBases, lookbackDays: cfg.lookbackDays, malformed: malformed, timestampConflicts: timestampConflicts };

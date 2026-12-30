@@ -124,11 +124,13 @@ function agentDispatch_(request) {
       return { ok: true, report: report, coverage: { records: scoped.length, analyzed: Object.keys(facts).length, lookbackDays: source.lookbackDays }, sourceWarnings: source.malformed + source.timestampConflicts };
     }
     if (action === 'agent.list') {
+      try { agentScanCartAccess_(source, actor, selectedBase); }
+      catch (_) { sourceError = [sourceError, 'A conferência de login e aparelho não pôde ser atualizada. As pendências salvas continuam disponíveis.'].filter(Boolean).join(' '); }
       var alerts = store.all('Agente_Alertas'), analyses = store.all('Agente_Analises'), catalog = {}, visibleAlerts = [];
       records.forEach(function (record) { if (!catalog[record.carrinho]) catalog[record.carrinho] = { cart: record.carrinho, base: record.base, tools: [] }; Object.keys(record.ferramentas).forEach(function (tool) { if (catalog[record.carrinho].tools.indexOf(tool) < 0) catalog[record.carrinho].tools.push(tool); }); });
       Object.keys(alerts).forEach(function (id) { var alert = alerts[id]; if (PhonesDomain.canSee(actor, alert.base) && (!selectedBase || alert.base === selectedBase)) visibleAlerts.push(alert); });
       var jobs = Object.keys(analyses).map(function (key) { return analyses[key]; }).filter(function (job) { return PhonesDomain.canSee(actor, job.base) && (!selectedBase || job.base === selectedBase); });
-      return { ok: true, actor: actor, bases: actor.bases, alerts: visibleAlerts, catalog: Object.keys(catalog).sort().map(function (key) { return catalog[key]; }), config: agentPublicConfig_(actor), sourceWarnings: source.malformed + source.timestampConflicts,
+      return { ok: true, actor: actor, bases: actor.bases, alerts: visibleAlerts, accessChecks: true, catalog: Object.keys(catalog).sort().map(function (key) { return catalog[key]; }), config: agentPublicConfig_(actor), sourceWarnings: source.malformed + source.timestampConflicts,
         coverage: { records: records.length, analyzed: Object.keys(agentFacts_(records, store, cfg)).length, queued: jobs.filter(function (job) { return job.state === 'queued' || job.state === 'processing' || job.state === 'retry'; }).length, failed: jobs.filter(function (job) { return job.state === 'failed'; }).length }, sourceError: sourceError, serverTime: new Date().toISOString() };
     }
     PhonesDomain.fail('INVALID_ACTION', 'Operação do agente desconhecida.');

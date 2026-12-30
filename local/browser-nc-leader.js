@@ -62,7 +62,7 @@ async (page) => {
   await login('vammo_cart_gestor.html?role=supervisor&base=Mooca');
   await page.evaluate(() => { showPanel('carrinhos'); VammoCarts.setView('compact'); });
   await page.waitForFunction(() => computeCartState('MC 03', getRecords()).ncAbertas.length === 3);
-  await page.locator('.cart-cell[data-cart="MC 03"]').click();
+  await page.locator('.cart-card-main[data-cart="MC 03"]').click();
   check('every occurrence in the selected cart has a visible resolve action', await page.locator('#cart-selection-detail .nc-resolve-entry').count() === 3);
   await page.locator('#cart-selection-detail [data-nc-leader-tool="Alicate de corte"]').click();
   const dialog = page.locator('#nc-leader-dialog');
@@ -92,7 +92,7 @@ async (page) => {
   await dialog.getByRole('button', { name: 'Repor ferramenta', exact: true }).click();
   check('insufficient stock gives a clear next step and does not create a delivery', (await dialog.textContent()).includes('Sem saldo disponível') && orders.length === 1);
   await dialog.getByRole('button', { name: 'Fechar', exact: true }).click();
-  await page.evaluate(() => openCartDetail('MC 03', ''));
+  await page.locator('#cart-selected-dialog').getByRole('button', { name: 'Fotos e histórico', exact: true }).click();
   await page.locator('#detail-body .nc-resolve-entry').last().click();
   await dialog.getByRole('button', { name: 'Registrar encontrada', exact: true }).waitFor();
   check('the existing detail modal opens the same contextual resolution', (await dialog.textContent()).includes(foundTool));
