@@ -31,3 +31,13 @@
 @media(prefers-reduced-motion:reduce){#panel-carrinhos *{scroll-behavior:auto}}
 
 @media(max-width:600px){.cart-workspace-header>div>p,.cart-board-heading>p,.cart-summary.unknown{display:none}#panel-carrinhos .base-tabs{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}#panel-carrinhos .cart-base-tab{flex-shrink:0}.cart-board-heading{flex-wrap:nowrap}.cart-tools summary{padding:10px;font-size:12px}.cart-workspace-header{gap:12px;margin-bottom:16px}}
+
+/* Celular do responsável (30/12): fica fora do botão do card para poder abrir o card do celular na Gestão de celulares. */
+.fleet-cart>.fleet-cart-phone{width:100%;margin:-4px 0 0;padding:0 11px 9px;border:0;background:transparent;font-family:inherit;text-align:left}
+.fleet-cart>button.fleet-cart-phone{min-height:36px;padding-top:4px;padding-bottom:6px;cursor:pointer}
+.fleet-cart>button.fleet-cart-phone::after{content:"Ver celular \203A";margin-left:auto;padding-left:8px;font-weight:700;color:#0b6f94;white-space:nowrap}
+.fleet-cart>button.fleet-cart-phone:hover{background:#f3f8fb}.fleet-cart>button.fleet-cart-phone:hover::after{text-decoration:underline}
+.cart-phone-link{display:inline-flex;align-items:center;min-height:36px;margin-top:8px;padding:6px 12px;border:1px solid #0b6f94;border-radius:8px;background:#fff;color:#0b6f94;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.cart-phone-link:hover{background:#eef7fb}
+@media(max-width:600px){.fleet-cart>button.fleet-cart-phone,.cart-phone-link{min-height:44px}}
+@media(max-width:600px){.fleet-cart>button.fleet-cart-phone::after{content:"Ver \203A"}.fleet-cart>.fleet-cart-phone{white-space:nowrap}}

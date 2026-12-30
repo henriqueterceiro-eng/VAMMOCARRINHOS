@@ -85,3 +85,7 @@
   .phone-card-body { padding: 14px 15px 12px; }
   .phone-card .phone-actions button { font-size: 13px; padding: 9px 6px; }
 }
+
+/* Aberto pelo card do carrinho: só um celular, com a saída à vista. */
+.phones-triage .phones-only { flex: 1 1 260px; align-self: center; margin: 0; color: #163247; font: 600 15px/1.35 Barlow, Arial, sans-serif; }
+.phones-triage [data-phone-only-clear] { padding-right: 14px; border-color: #0b6f94; color: #0b6f94; font-weight: 700; }

@@ -3,7 +3,7 @@
 (function () {
   const $ = id => document.getElementById(id);
   const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
-  const state = { devices: [], people: [], actor: null, bases: [], credential: '', loading: null, loaded: false, error: '', pending: new Map(), submitting: false, authRendered: false, generation: 0, mapRequest: 0, helpRequest: 0, triage: '' };
+  const state = { devices: [], people: [], actor: null, bases: [], credential: '', loading: null, loaded: false, error: '', pending: new Map(), submitting: false, authRendered: false, generation: 0, mapRequest: 0, helpRequest: 0, triage: '', only: null };
   const labels = { assigned: 'Com responsável', awaiting_return: 'Aguardando devolução', available: 'Disponível', unassigned: 'Sem responsável' };
   const kinds = { assign: 'Transferência de responsável', return: 'Devolução solicitada', release: 'Devolução recebida', syncName:'Nome atualizado pelo e-mail', enroll: 'Cadastro de celular novo pelo app', reenroll: 'QR de reativação gerado após o reset' };
   const fold = value => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -51,7 +51,7 @@
   }
   function clear() {
     state.generation++; state.loading = null;
-    state.credential = ''; state.devices = []; state.people = []; state.approvers = []; state.actor = null; state.loaded = false; state.pending.clear(); state.enrollment = false; state.offboarding = null;
+    state.credential = ''; state.devices = []; state.people = []; state.approvers = []; state.actor = null; state.loaded = false; state.pending.clear(); state.enrollment = false; state.offboarding = null; state.only = null;
     if ($('phones-approvers')) $('phones-approvers').replaceChildren();
     if ($('phones-enroll')) $('phones-enroll').hidden = true;
     if (typeof _presDevices !== 'undefined') { _presDevices = []; _presLoaded = false; }
@@ -188,8 +188,31 @@
   function showStage(stage, base) {
     const select = $('phones-base');
     if (!select.disabled && [...select.options].some(option => option.value === base)) select.value = base;
-    $('phones-filter').value = 'life:' + stage; $('phones-search').value = ''; if ($('phones-defect')) $('phones-defect').value = ''; state.triage = '';
+    $('phones-filter').value = 'life:' + stage; $('phones-search').value = ''; if ($('phones-defect')) $('phones-defect').value = ''; state.triage = ''; state.only = null;
     render(); $('phones-list').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  // Vindo de outra tela (card do carrinho): abre o card deste aparelho, com Localizar, IAgo e Histórico à mão.
+  async function focusDevice(deviceId, origin = {}) {
+    if (!$('phones-content')) return false;
+    state.only = { id: String(deviceId), cart: origin.cart || '' };
+    if (!state.loaded && credential()) { try { await refresh({ silent: true }); } catch (_) {} }
+    const item = state.devices.find(entry => String(entry.deviceId) === state.only.id), select = $('phones-base');
+    // A equipe escolhida precisa conter o aparelho; senão o card ficaria escondido pelo filtro de equipe.
+    if (item && select && !select.disabled && select.value && select.value !== item.base) {
+      const options = [...select.options].map(option => option.value);
+      select.value = options.includes(item.base) ? item.base : options.includes('') ? '' : select.value;
+    }
+    state.triage = ''; render();
+    const target = $('phones-triage') || $('phones-list');
+    if (target) {
+      target.scrollIntoView({ behavior: 'instant', block: 'start' });
+      // A barra fixa do topo (e a faixa da demonstração) cobre o começo da tela: rolar de novo descontando o que cobre.
+      const cover = Math.max(0, ...[...document.querySelectorAll('.top-bar'), ...document.body.children]
+        .filter(node => /^(fixed|sticky)$/.test(getComputedStyle(node).position))
+        .map(node => node.getBoundingClientRect()).filter(rect => rect.top < innerHeight / 3 && rect.width > innerWidth / 2).map(rect => rect.bottom));
+      if (cover > 0) { target.style.scrollMarginTop = Math.ceil(cover + 12) + 'px'; target.scrollIntoView({ behavior: 'instant', block: 'start' }); }
+    }
+    return !!item;
   }
   const roleLabel = { coordenador: 'Coordenador da base', gerente: 'Gerência (todas as bases)' };
   function renderApprovers() {
@@ -242,6 +265,8 @@
     const statuses = new Map(scoped.map(item => [item, cardStatus(item)]));
     renderTriage(scoped, statuses);
     const visible = scoped.filter(item => {
+      // Aberto pelo card do carrinho: só este aparelho, até a pessoa mexer na busca ou nos filtros.
+      if (state.only) return String(item.deviceId) === state.only.id;
       const matches = !query || [item.number, item.ownerEmail, personName(item.ownerEmail), item.serial, item.imei, item.deviceId, item.lifecycle?.id, item.lifecycle?.incident?.originOwner, item.lifecycle?.incident?.note].join(' ').toLowerCase().includes(query);
       const status = !filter || (filter.startsWith('life:') ? lifeStage(item) === filter.slice(5) || item.lifecycle?.status === filter.slice(5) : filter === 'offline' ? !item.online : filter === 'pending' ? !!pendingFor(item) || !!item.lifecyclePending : !item.lifecycleUnavailable && item.responsibilityStatus === filter);
       const defect = $('phones-defect')?.value;
@@ -250,7 +275,7 @@
     $('phones-summary').textContent = scoped.length + ' aparelho(s) na equipe · ' + scoped.filter(item => item.online).length + ' com conexão recente · ' + scoped.filter(item => item.responsibilityStatus === 'awaiting_return').length + ' aguardando devolução';
     renderBoard(base);
     if ($('phones-lifecycle-summary')) { const count = value => scoped.filter(item => item.lifecycle?.status === value).length, stage = value => scoped.filter(item => lifeStage(item) === value).length; $('phones-lifecycle-summary').hidden = !state.lifecycleEnabled; const candidates = state.devices.filter(item => item.registrationCandidateFor && (!base || item.base === base)).length; $('phones-lifecycle-summary').textContent = stage('approval') + ' avaria(s) aguardando aprovação · ' + stage('awaiting_repair') + ' aguardando conserto · ' + count('repair') + ' em conserto · ' + stage('collect') + ' de desligados a recolher · ' + count('offboarding') + ' recolhido(s) aguardando reset · ' + count('configuring') + ' aguardando configuração/testes · ' + count('reserved') + ' reservado(s) aguardando entrega · ' + count('retired') + ' baixado(s)' + (candidates ? '. ' + candidates + ' cadastro(s) com identificação já conhecida aguardam conferência no retorno de conserto; não somam outro aparelho.' : ''); }
-    $('phones-list').innerHTML = visible.map(item => cardHtml(item, statuses.get(item))).join('') || '<div class="phones-empty"><h2>Nenhum celular encontrado</h2><p>' + (state.devices.length ? (state.triage ? 'Nenhum celular nesta situação com os filtros atuais. Toque em Todos para ver a equipe inteira.' : 'Revise os filtros de equipe, situação e busca.') : 'Os aparelhos aparecem pela equipe cadastrada, mesmo sem check-in em carrinho. Aparelhos sem equipe definida precisam ser vinculados pela gestão central.') + '</p></div>';
+    $('phones-list').innerHTML = visible.map(item => cardHtml(item, statuses.get(item))).join('') || '<div class="phones-empty"><h2>Nenhum celular encontrado</h2><p>' + (state.devices.length ? (state.only ? 'Este celular pode ser de outra equipe ou ter saído do cadastro. Toque em Ver todos os celulares.' : state.triage ? 'Nenhum celular nesta situação com os filtros atuais. Toque em Todos para ver a equipe inteira.' : 'Revise os filtros de equipe, situação e busca.') : 'Os aparelhos aparecem pela equipe cadastrada, mesmo sem check-in em carrinho. Aparelhos sem equipe definida precisam ser vinculados pela gestão central.') + '</p></div>';
   }
   // Card (30/12/2026): a situação em uma palavra e uma cor no topo; o que fazer; um botão em destaque quando há o que resolver.
   // A situação vem de assets/js/phones-status.js, que só traduz os alertas do servidor (os mesmos do IAgo).
@@ -280,6 +305,11 @@
   // Filtros rápidos: quantos celulares da equipe em cada situação. Tocar filtra; tocar de novo volta para todos.
   function renderTriage(scoped, statuses) {
     const root = $('phones-triage'); if (!root) return;
+    if (state.only) {
+      const found = scoped.some(item => String(item.deviceId) === state.only.id);
+      root.innerHTML = '<p class="phones-only" role="status">' + (found ? 'Mostrando só o Celular ' + escape(state.only.id) : 'O Celular ' + escape(state.only.id) + ' não está na sua lista de celulares') + (state.only.cart ? ', aberto pelo carrinho ' + escape(state.only.cart) : '') + '.</p><button type="button" data-phone-only-clear>Ver todos os celulares</button>';
+      return;
+    }
     const count = key => scoped.filter(item => statuses.get(item).key === key).length;
     if (state.triage && !count(state.triage)) state.triage = '';
     root.innerHTML = '<button type="button" data-phone-triage="" aria-pressed="' + !state.triage + '">Todos <b>' + scoped.length + '</b></button>' +
@@ -556,6 +586,7 @@
     const close = event.target.closest('[data-close]'); if (close) { if (!state.submitting) closeDialog(close.dataset.close); return; }
     const enroll = event.target.closest('[data-phone-enroll]'); if (enroll) { if (!enroll.disabled) enrollForm(); return; }
     const tile = event.target.closest('[data-phone-board]'); if (tile) { showStage(tile.dataset.phoneBoard, tile.dataset.base); return; }
+    const onlyClear = event.target.closest('[data-phone-only-clear]'); if (onlyClear) { state.only = null; render(); return; }
     const triage = event.target.closest('[data-phone-triage]'); if (triage) { if (!triage.disabled) { state.triage = state.triage === triage.dataset.phoneTriage ? '' : triage.dataset.phoneTriage; render(); } return; }
     const remove = event.target.closest('[data-approver-remove]');
     if (remove && !remove.disabled) { saveApprover({ role: remove.dataset.role, base: remove.dataset.base, email: remove.dataset.email, remove: true }, 'Cadastro removido. ' + remove.dataset.email + ' deixa de aprovar avarias.'); return; }
@@ -571,5 +602,9 @@
     saveApprover({ role, base: role === 'gerente' ? '' : $('phones-approver-base').value, email }, 'Cadastro salvo: ' + email + (role === 'gerente' ? ' aprova avarias de todas as bases.' : ' aprova avarias de ' + $('phones-approver-base').value + '.'));
   });
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && state.submitting) event.preventDefault(); });
-  window.VammoPhones = { setCredential, clear, render, refresh, changeBase, closeDialog, map, request: api, credential, authorize, searchable, personLabel, access, qrHtml, data:()=>({devices:state.devices,people:state.people,actor:state.actor,bases:state.bases,approvers:state.approvers||[],lifecycleEnabled:state.lifecycleEnabled,enrollment:!!state.enrollment}) };
+  // Mexeu na busca, na equipe ou nos filtros: sai do "só este celular" antes do render da própria barra.
+  ['input', 'change'].forEach(type => document.addEventListener(type, event => { if (state.only && event.target.closest?.('.phones-toolbar')) state.only = null; }, true));
+  // Entrar pelo menu lateral é ver a equipe inteira, não o último celular aberto pelo carrinho.
+  document.addEventListener('click', event => { if (state.only && event.target.closest?.('.nav-item[data-panel]')) state.only = null; }, true);
+  window.VammoPhones = { setCredential, clear, render, refresh, changeBase, focusDevice, closeDialog, map, request: api, credential, authorize, searchable, personLabel, access, qrHtml, data:()=>({devices:state.devices,people:state.people,actor:state.actor,bases:state.bases,approvers:state.approvers||[],lifecycleEnabled:state.lifecycleEnabled,enrollment:!!state.enrollment}) };
 })();
