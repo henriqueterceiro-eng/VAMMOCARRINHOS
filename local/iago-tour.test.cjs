@@ -20,6 +20,7 @@ console.log('IAgo lessons: three topics, complete examples/fallbacks, role-filte
 if(fs.existsSync('assets/js/iago-tour-voice.js')){
   vm.runInContext(fs.readFileSync('assets/js/iago-tour-voice.js','utf8'),context);
   const voice=context.window.VammoIagoVoice,plan=require('./iago-narration.cjs').plan();assert.equal(voice.language,'pt-BR');assert.equal(Object.keys(voice.clips).length,plan.length);
+  const mooca=plan.filter(item=>item.text.includes('Mooca'));assert.ok(mooca.length>0);for(const item of mooca){assert.ok(item.spoken.includes('Móca'));assert.ok(!item.spoken.includes('Mooca'),'the pronunciation guide applies only to speech');assert.ok(voice.clips[item.id].text.includes('Mooca'),'the official base spelling stays unchanged');}
   for(const item of plan){const clip=voice.clips[item.id];assert.equal(clip.text,item.text,'recordings match the current lesson text');assert.equal(clip.scriptHash,item.scriptHash);assert.ok(fs.statSync(clip.src).size>1000,'every narration has a packaged recording');}
   console.log('Recorded narration: all 29 lessons match their scripts, roles and MP3 files.');
 }

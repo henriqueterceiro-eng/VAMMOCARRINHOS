@@ -67,6 +67,13 @@
     selectedByBase.set(_currentBaseTab, name); paintSelection(); renderDetail(); VammoCart3D.update(payload());
     if (reveal && !$('cart-selected-dialog').open) $('cart-selected-dialog').showModal();
   }
+  function reveal(name) {
+    const normalized=normalizeCartName(name),known=getCarts().find(item=>normalizeCartName(item.nome)===normalized),targetBase=known?.base||getCartBase(normalized);
+    if(!viewableBases().includes(targetBase))return false;
+    _currentBaseTab=targetBase;$('cart-search').value='';$('cart-status-filter').value='';
+    showPanel('carrinhos');render();const item=allItems.find(item=>normalizeCartName(item.cart.nome)===normalized);if(!item)return false;select(item.cart.nome);
+    return $('cart-selected-dialog').open&&selected()===item.cart.nome;
+  }
   function paintSelection() {
     document.querySelectorAll('.cart-card-main,.cart-panorama-pin').forEach(node => { const active = node.dataset.cart === selected(); node.dataset.selected = String(active); node.setAttribute('aria-pressed', String(active)); });
   }
@@ -141,5 +148,5 @@
   document.addEventListener('vammo:agent-updated',()=>{if(document.querySelector('#panel-carrinhos.active'))render()});
   document.addEventListener('vammo:phones-updated',()=>{presenceCheckedAt=Date.now();if(document.querySelector('#panel-carrinhos.active'))render()});
   document.addEventListener('vammo:logout',()=>{selectedByBase.clear();allItems=[];visibleItems=[];boardHtml=detailHtml=labelsHtml='';$('cart-base-sections').replaceChildren();$('cart-selection-detail').replaceChildren();$('cart-panorama-labels').replaceChildren();VammoCart3D.visibility(false)});
-  window.VammoCarts={render,select,setView,view:()=>mode};
+  window.VammoCarts={render,select,reveal,setView,view:()=>mode};
 })();

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="vammo-release" content="2026.12.30.4">
+  <meta name="vammo-release" content="2026.12.30.5">
   <title>VAMMO · Gestor de Carrinhos</title>
   <link href="assets/fonts/fonts.css?v=95ef98bf3df8" rel="stylesheet">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
@@ -24,7 +24,7 @@
 <link rel="stylesheet" href="assets/css/gestor.css?v=acefccfd5729">
 <link rel="stylesheet" href="assets/css/interface.css?v=a07b9a60305a">
 <link rel="stylesheet" href="assets/css/operations.css?v=8b3a61de6e67">
-<link rel="stylesheet" href="assets/css/iago-chat.css?v=0110f9de280a">
+<link rel="stylesheet" href="assets/css/iago-chat.css?v=1fded79ac2df">
 <link rel="stylesheet" href="assets/css/iago-tour.css?v=f43978f15fc4">
 <link rel="stylesheet" href="assets/css/carts.css?v=9a7838e2202d">
 <link rel="stylesheet" href="assets/css/nc-workflow.css?v=7c03368b6687">
@@ -115,7 +115,7 @@
       </div>
     </nav>
     <div class="sidebar-footer">
-      <div class="version">Vammo Carrinhos · 30.12.26.4</div>
+      <div class="version">Vammo Carrinhos · 30.12.26.5</div>
       <div id="total-records-footer" style="margin-top:4px;">–</div>
     </div>
   </div>
@@ -919,8 +919,11 @@
 <aside id="iago-chat" class="iago-chat" role="dialog" aria-modal="false" aria-labelledby="iago-chat-title" hidden>
   <header class="iago-chat-header"><img src="assets/img/iago-avatar.png" width="46" height="46" alt=""><div class="iago-chat-heading"><h2 id="iago-chat-title">IAgo</h2><p>Seu assistente de carrinhos e celulares</p></div><button type="button" id="iago-chat-close" aria-label="Fechar conversa com IAgo">×</button></header>
   <div class="iago-chat-scope"><label for="iago-chat-base">Base</label><select id="iago-chat-base"><option value="">Sua base</option></select></div>
-  <div class="iago-chat-learning"><button type="button" id="iago-chat-learn">Me ensine a usar o app</button></div>
-  <div id="iago-chat-log" class="iago-chat-log" role="log" aria-live="polite" aria-relevant="additions" aria-label="Conversa com IAgo"></div>
+  <div class="iago-chat-main" id="iago-chat-main">
+    <section class="iago-chat-training" aria-labelledby="iago-training-title"><div><h3 id="iago-training-title">Treinamento com o IAgo</h3><p>Aprenda na tela, com exemplos e explicações faladas.</p></div><button type="button" id="iago-chat-learn">Me ensine a usar o app</button></section>
+    <nav class="iago-chat-menu" aria-label="Consultas da base"><button type="button" data-iago-request="ncs"><strong>NCs e ferramentas</strong><span>Consultar e investigar</span></button><button type="button" data-iago-request="phones"><strong>Celulares da base</strong><span>Conferir alertas e aparelhos</span></button></nav>
+    <div id="iago-chat-log" class="iago-chat-log" role="log" aria-live="polite" aria-relevant="additions" aria-label="Conversa com IAgo"></div>
+  </div>
   <div id="iago-chat-status" class="iago-chat-status" role="status"></div>
   <form id="iago-chat-form" class="iago-chat-form"><label for="iago-chat-input">Mensagem para o IAgo</label><textarea id="iago-chat-input" rows="1" maxlength="1000" placeholder="Mostre as NCs da minha base" autocomplete="off"></textarea><button type="submit">Enviar</button></form>
   <p class="iago-chat-cost">Consultar NCs e conferir celulares não consome IA paga. Analisar fotos depende da liberação da base e do orçamento.</p>
@@ -933,11 +936,11 @@
 <script src="assets/js/phones-lifecycle.js?v=06eb1cbf78c7" defer></script>
 <script src="assets/js/agent.js?v=1f6a5806176b" defer></script>
 <script src="assets/js/iago-tour-content.js?v=a9275fe61a54" defer></script>
-<script src="assets/js/iago-tour-voice.js?v=aee1ff8f36c3" defer></script>
+<script src="assets/js/iago-tour-voice.js?v=d1eff54e94e0" defer></script>
 <script src="assets/js/iago-tour-audio.js?v=78b2da76b157" defer></script>
 <script src="assets/js/iago-tour.js?v=ea78e51b29db" defer></script>
-<script src="assets/js/iago-chat.js?v=444684a93ed0" defer></script>
-<script src="assets/js/carts-ui.js?v=4cc156c28667" defer></script>
+<script src="assets/js/iago-chat.js?v=937e38c12c00" defer></script>
+<script src="assets/js/carts-ui.js?v=6ca4a0c25a20" defer></script>
 <script src="assets/js/cart-3d.js?v=cd32ab857689" defer></script>
 <script src="assets/js/gestor.js?v=1fb6e1e51c4f" defer></script>
 <script src="assets/js/nc-workflow.js?v=733341bc5618" defer></script>

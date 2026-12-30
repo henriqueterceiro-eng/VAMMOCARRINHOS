@@ -14,16 +14,17 @@ async page=>{
   await page.evaluate(async()=>{await VammoPhones.refresh();showPanel('dashboard')});
   await page.getByRole('button',{name:'Conversar com IAgo',exact:true}).click();
   await page.getByRole('button',{name:'Me ensine a usar o app',exact:true}).waitFor();
+  check('training has its own highlighted section outside the operational shortcuts',await page.locator('.iago-chat-training').isVisible()&&await page.locator('.iago-chat-menu #iago-chat-learn').count()===0);
   await page.getByRole('button',{name:'Me ensine a usar o app',exact:true}).click();
   await page.getByText('Qual é a sua dúvida?',{exact:true}).waitFor();
-  check('the avatar offers an explicit training entry',await page.locator('#iago-chat-learn').isVisible());
+  check('the avatar offers an explicit training popup',await page.locator('#iago-task[open]').isVisible());
   check('the question has the three requested topics',await page.locator('#iago-training-choices [data-iago-topic]').count()===3);
   await page.screenshot({path:'output/iago-training-menu.png'});
   const pending=JSON.stringify({actor:'henrique.terceiro@vammo.com',entries:[['qa-tour-id',{operationId:'qa-existing-operation',cart:'MC 01',recordId:'qa-record',sourceHash:'qa-source'}]]});
   await page.evaluate(value=>sessionStorage.setItem('vammo_agent_pending',value),pending);
   const next=()=>page.locator('#iago-tour [data-tour="next"]');
   async function ready(){await page.waitForFunction(()=>{const next=document.querySelector('#iago-tour [data-tour="next"]'),ring=document.querySelector('.iago-tour-focus');return next&&!next.disabled&&ring&&!ring.hidden&&ring.getBoundingClientRect().width>0});}
-  async function topic(id){if(await page.locator('#iago-chat').isHidden())await page.evaluate(()=>VammoIagoChat.open({skipGreeting:true}));await page.locator('#iago-chat-learn').click();await page.locator('[data-iago-topic="'+id+'"]').click();await ready();}
+  async function topic(id){if(!await page.locator('[data-iago-topic="'+id+'"]').isVisible()){await page.evaluate(()=>VammoIagoChat.open({skipGreeting:true}));await page.locator('#iago-chat-learn').click();}await page.locator('[data-iago-topic="'+id+'"]').click();await ready();}
   const seen={};
   for(const id of ['phones','carts','menus']){
     await topic(id);seen[id]=[];
@@ -38,16 +39,17 @@ async page=>{
       await next().click();
     }
     await page.waitForFunction(()=>!document.getElementById('iago-tour'));
-    check(id+' completion restores the original screen and chat',await page.locator('#iago-chat').isVisible()&&await page.locator('#panel-dashboard').evaluate(panel=>panel.classList.contains('active')));
+    check(id+' completion restores the original screen and training choices',await page.locator('#iago-task[open] #iago-training-choices').isVisible()&&await page.locator('#panel-dashboard').evaluate(panel=>panel.classList.contains('active')));
     check(id+' completion removes all highlights',!await page.evaluate(()=>document.documentElement.classList.contains('iago-tour-running')));
   }
   check('all topic steps contain explanations, examples and a visible highlight',seen.phones.length===8&&seen.carts.length===8&&seen.menus.length>=11);
   check('training never dispatches transfers, stock changes or paid analyses',writes.length===0);
   check('training retains existing pending operation IDs',await page.evaluate(()=>sessionStorage.getItem('vammo_agent_pending'))===pending);
   const chatBefore=(await page.evaluate(()=>window.__qaChatCalls())).length;
+  await page.evaluate(()=>VammoIagoChat.open({skipGreeting:true}));
   await page.locator('#iago-chat-input').fill('me ensine a usar o app');await page.locator('#iago-chat-input').press('Enter');
   check('typing the training request uses the local menu without an AI request',await page.locator('#iago-training-choices [data-iago-topic]').count()===3&&(await page.evaluate(()=>window.__qaChatCalls())).length===chatBefore);
-  await page.locator('#iago-chat-input').fill('gestão de celulares');await page.locator('#iago-chat-input').press('Enter');await ready();
+  await page.locator('#iago-task-input').fill('gestão de celulares');await page.locator('#iago-task-input').press('Enter');await ready();
   check('a typed topic starts the same highlighted lesson',await page.evaluate(()=>VammoIagoTour.active().topic)==='phones');await page.keyboard.press('Escape');
   // Automatic recorded narration. The old opt-in preference must not keep the new tour silent.
   await page.evaluate(()=>{window.__qaOriginalAudio=VammoIagoAudio;window.__qaSpoken=[];window.__qaCancelCount=0;window.__qaCloseCount=0;window.__qaAudioFail=false;window.VammoIagoAudio={create({onStatus}){return{unlock(){},prepare(){},play(id){__qaSpoken.push(id);onStatus(__qaAudioFail?'error':'playing')},stop(){__qaCancelCount++},close(){__qaCloseCount++}}}};localStorage.removeItem('vammo_iago_tour_muted');localStorage.setItem('vammo_iago_tour_voice','false')});
