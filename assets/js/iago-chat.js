@@ -1,15 +1,30 @@
 (function(){
   const $=id=>document.getElementById(id),panel=$('iago-chat'),launcher=$('iago-chat-launcher'),log=$('iago-chat-log'),form=$('iago-chat-form'),input=$('iago-chat-input'),base=$('iago-chat-base');
   if(!panel||!launcher||!log||!form||!input||!base)return;
-  const state={generation:0,busy:false,started:false,owner:'',token:'',context:null};
+  const state={generation:0,busy:false,started:false,owner:'',token:'',context:null,learning:false,trainingSafe:false};
   function node(tag,text,className){const element=document.createElement(tag);if(text!==undefined)element.textContent=text;if(className)element.className=className;return element;}
   function scroll(){log.scrollTop=log.scrollHeight;}
   function bubble(text,role='assistant',error=false){const element=node('article',undefined,'iago-chat-message '+(role==='user'?'user':'')+(error?' error':''));element.setAttribute('aria-label',role==='user'?'Você':'IAgo');element.append(node('p',text));log.append(element);scroll();return element;}
   function button(label,run,className){const element=node('button',label,className);element.type='button';element.onclick=run;return element;}
   function actions(container){const element=node('div',undefined,'iago-chat-actions');container.append(element);return element;}
-  function busy(value,status='Consultando os registros…'){state.busy=value;form.querySelector('button').disabled=value;input.readOnly=value;base.disabled=value;panel.querySelectorAll('.iago-chat-actions button,.iago-chat-item button').forEach(item=>item.disabled=value);$('iago-chat-status').textContent=value?status:'';}
+  function busy(value,status='Consultando os registros…'){state.busy=value;if(!value)state.trainingSafe=false;form.querySelector('button').disabled=value;input.readOnly=value;base.disabled=value;const learn=$('iago-chat-learn');if(learn)learn.disabled=value&&!state.trainingSafe;panel.querySelectorAll('.iago-chat-actions button,.iago-chat-item button').forEach(item=>item.disabled=value);panel.querySelectorAll('.iago-training-topics button').forEach(item=>item.disabled=value&&!state.trainingSafe);$('iago-chat-status').textContent=value?status:'';}
   function date(value){const parsed=new Date(value);return Number.isFinite(parsed.getTime())?parsed.toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'Data não confirmada';}
-  function reset(){state.generation++;state.started=false;state.owner='';state.token='';state.context=null;log.replaceChildren();base.replaceChildren(node('option','Sua base'));base.firstChild.value='';input.value='';busy(false);}
+  function reset(){state.generation++;state.started=false;state.owner='';state.token='';state.context=null;state.learning=false;log.replaceChildren();base.replaceChildren(node('option','Sua base'));base.firstChild.value='';input.value='';busy(false);}
+  function startTopic(topic){
+    if(state.busy&&!state.trainingSafe)return;
+    const result=window.VammoIagoTour?.start(topic);
+    if(result?.ok){state.learning=false;close();}
+    else bubble(result?.message||'O treinamento ainda não carregou. Reabra a página e tente novamente.','assistant',true);
+  }
+  function teach(){
+    if(state.busy&&!state.trainingSafe)return;
+    state.learning=true;$('iago-training-choices')?.remove();
+    const message=bubble('Qual é a sua dúvida?');message.id='iago-training-choices';
+    message.append(node('p','Escolha um tema e eu mostro na tela, passo a passo.','iago-training-intro'));
+    const choices=node('div',undefined,'iago-training-topics');
+    (window.VammoIagoLessons?.topics||[]).forEach(topic=>{const item=button(topic.label,()=>startTopic(topic.id));item.dataset.iagoTopic=topic.id;choices.append(item);});
+    message.append(choices);scroll();choices.querySelector('button')?.focus({preventScroll:true});
+  }
   function active(generation,token){if(generation!==state.generation)return false;const current=VammoPhones.credential();if(token!==current){reset();if(current)bubble('Sua conta mudou. Envie o pedido novamente.');return false;}return true;}
   function configure(actor,reply){
     if(!actor||!Array.isArray(actor.bases))throw new Error('O IAgo não confirmou as bases do seu acesso.');
@@ -49,7 +64,11 @@
     if(state.token&&state.token!==credential)reset();state.token=credential;
     if(!credential){authenticate();return;}
     text=String(text||'').trim();if(!text)return;
-    if(!silent)bubble(text,'user');input.value='';const generation=state.generation;busy(true);
+    const normalized=text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+    if(/^(me ensine|me ensina|como usar (o )?(app|aplicativo|sistema)|treinamento|tutorial|tour)\b/.test(normalized)){if(!silent)bubble(text,'user');input.value='';teach();return;}
+    const lesson={'gestao de celulares':'phones',celulares:'phones','gestao de carrinhos':'carts',carrinhos:'carts','menus laterais':'menus',menus:'menus'}[normalized];
+    if(state.learning&&lesson){input.value='';startTopic(lesson);return;}state.learning=false;
+    if(!silent)bubble(text,'user');input.value='';const generation=state.generation;state.trainingSafe=silent&&choice?.intent==='help';busy(true);
     try{const data=await VammoPhones.request('agent.chat',{message:text,base:base.value,choice,context:state.context,run:!silent});if(!active(generation,credential))return;reply(data);state.started=true;if(!silent&&data.reply.kind==='investigation'&&data.reply.canAnalyze&&data.reply.taskRequested){busy(false);await analyze(data.reply.context,false,true);}}
     catch(error){if(!active(generation,credential))return;if(error.code==='AUTH_REQUIRED')authenticate();else{const message=bubble(error.message||'Não foi possível consultar os registros agora. Tente novamente.','assistant',true);actions(message).append(button('Tentar novamente',()=>send(text,choice,true)));}}
     finally{if(generation===state.generation){busy(false);if(!panel.hidden)input.focus({preventScroll:true});scroll();}}
@@ -62,15 +81,17 @@
     finally{if(generation===state.generation){busy(false);if(!panel.hidden)input.focus({preventScroll:true});scroll();}}
   }
   function viewport(){if(panel.hidden)return;const view=window.visualViewport;if(view&&innerWidth<=600){panel.style.bottom=Math.max(12,innerHeight-view.height-view.offsetTop+12)+'px';panel.style.maxHeight=Math.max(180,view.height-24)+'px';}else{panel.style.bottom='';panel.style.maxHeight='';}}
-  function open(){panel.hidden=false;launcher.setAttribute('aria-expanded','true');viewport();if(!state.started&&!state.busy)send('Olá, IAgo',{intent:'help'},true);else input.focus({preventScroll:true});}
+  function open(options={}){panel.hidden=false;launcher.setAttribute('aria-expanded','true');viewport();if(!options.skipGreeting&&!state.started&&!state.busy)send('Olá, IAgo',{intent:'help'},true);else input.focus({preventScroll:true});}
   function close(){panel.hidden=true;launcher.setAttribute('aria-expanded','false');launcher.focus({preventScroll:true});}
   launcher.addEventListener('click',()=>panel.hidden?open():close());$('iago-chat-close').addEventListener('click',close);
+  $('iago-chat-learn')?.addEventListener('click',teach);
   form.addEventListener('submit',event=>{event.preventDefault();send(input.value);});
   input.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();form.requestSubmit();}});
   panel.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();close();}});
-  base.addEventListener('change',()=>{state.generation++;state.context=null;log.replaceChildren();state.started=false;send('Olá, IAgo',{intent:'help'},true);});
+  base.addEventListener('change',()=>{state.generation++;state.context=null;state.learning=false;log.replaceChildren();state.started=false;send('Olá, IAgo',{intent:'help'},true);});
   document.addEventListener('vammo:logout',()=>{reset();panel.hidden=true;launcher.setAttribute('aria-expanded','false');});
   document.addEventListener('vammo:authenticated',()=>{if(!panel.hidden){reset();send('Olá, IAgo',{intent:'help'},true);}});
+  document.addEventListener('vammo:iago-training-finished',event=>{open({skipGreeting:true});bubble(event.detail.completed?'Concluímos o tema '+event.detail.label+'. Você pode revisar outro assunto quando quiser.':'Você saiu do tour. Pode escolher outro tema ou retomar quando quiser.');teach();});
   window.visualViewport?.addEventListener('resize',viewport);window.addEventListener('resize',viewport);
-  window.VammoIagoChat={open,close};
+  window.VammoIagoChat={open,close,teach};
 })();

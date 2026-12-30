@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="vammo-release" content="2026.12.30.2">
+  <meta name="vammo-release" content="2026.12.30.3">
   <title>VAMMO · Gestor de Carrinhos</title>
   <link href="assets/fonts/fonts.css?v=95ef98bf3df8" rel="stylesheet">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
@@ -24,7 +24,8 @@
 <link rel="stylesheet" href="assets/css/gestor.css?v=acefccfd5729">
 <link rel="stylesheet" href="assets/css/interface.css?v=a07b9a60305a">
 <link rel="stylesheet" href="assets/css/operations.css?v=8b3a61de6e67">
-<link rel="stylesheet" href="assets/css/iago-chat.css?v=80af1985a98f">
+<link rel="stylesheet" href="assets/css/iago-chat.css?v=0110f9de280a">
+<link rel="stylesheet" href="assets/css/iago-tour.css?v=f29d70d6203f">
 <link rel="stylesheet" href="assets/css/carts.css?v=92fda7ce685e">
 <link rel="stylesheet" href="assets/css/nc-workflow.css?v=7c03368b6687">
 <link rel="stylesheet" href="assets/css/phones-lifecycle.css?v=634a7331761c">
@@ -88,7 +89,7 @@
       </div>
       <button type="button" class="nav-item" data-panel="nc" onclick="showPanel('nc')"><span class="nav-icon">!</span> Pendências <span id="nav-nc-count" class="nav-count"></span></button>
       <button type="button" class="nav-item" data-panel="agente" onclick="showPanel('agente')"><span class="nav-icon"><img src="assets/img/iago-avatar.png" width="26" height="26" alt=""></span> IAgo · Alertas <span id="nav-agent-count" class="nav-count"></span></button>
-      <div role="button" tabindex="0" class="nav-item" onclick="abrirHistoricoNCs()" title="Reposições resolvidas — com detecção de reincidência">
+      <div role="button" tabindex="0" class="nav-item" data-iago-help="reposicoes" onclick="abrirHistoricoNCs()" title="Reposições resolvidas — com detecção de reincidência">
         <span class="nav-icon">📋</span> Histórico Reposições
       </div>
       <div role="button" tabindex="0" class="nav-item" data-panel="perfis" onclick="showPanel('perfis')">
@@ -114,7 +115,7 @@
       </div>
     </nav>
     <div class="sidebar-footer">
-      <div class="version">Vammo Carrinhos · 30.12.26.2</div>
+      <div class="version">Vammo Carrinhos · 30.12.26.3</div>
       <div id="total-records-footer" style="margin-top:4px;">–</div>
     </div>
   </div>
@@ -918,6 +919,7 @@
 <aside id="iago-chat" class="iago-chat" role="dialog" aria-modal="false" aria-labelledby="iago-chat-title" hidden>
   <header class="iago-chat-header"><img src="assets/img/iago-avatar.png" width="46" height="46" alt=""><div class="iago-chat-heading"><h2 id="iago-chat-title">IAgo</h2><p>Seu assistente de carrinhos e celulares</p></div><button type="button" id="iago-chat-close" aria-label="Fechar conversa com IAgo">×</button></header>
   <div class="iago-chat-scope"><label for="iago-chat-base">Base</label><select id="iago-chat-base"><option value="">Sua base</option></select></div>
+  <div class="iago-chat-learning"><button type="button" id="iago-chat-learn">Me ensine a usar o app</button></div>
   <div id="iago-chat-log" class="iago-chat-log" role="log" aria-live="polite" aria-relevant="additions" aria-label="Conversa com IAgo"></div>
   <div id="iago-chat-status" class="iago-chat-status" role="status"></div>
   <form id="iago-chat-form" class="iago-chat-form"><label for="iago-chat-input">Mensagem para o IAgo</label><textarea id="iago-chat-input" rows="1" maxlength="1000" placeholder="Mostre as NCs da minha base" autocomplete="off"></textarea><button type="submit">Enviar</button></form>
@@ -930,7 +932,9 @@
 <script src="assets/js/phones.js?v=7c4c485e0ace" defer></script>
 <script src="assets/js/phones-lifecycle.js?v=06eb1cbf78c7" defer></script>
 <script src="assets/js/agent.js?v=1f6a5806176b" defer></script>
-<script src="assets/js/iago-chat.js?v=9a3180c67d4e" defer></script>
+<script src="assets/js/iago-tour-content.js?v=2d89ab37d684" defer></script>
+<script src="assets/js/iago-tour.js?v=d46b8930394d" defer></script>
+<script src="assets/js/iago-chat.js?v=444684a93ed0" defer></script>
 <script src="assets/js/carts-ui.js?v=8e2cbfc51123" defer></script>
 <script src="assets/js/cart-3d.js?v=cd32ab857689" defer></script>
 <script src="assets/js/gestor.js?v=1fb6e1e51c4f" defer></script>
