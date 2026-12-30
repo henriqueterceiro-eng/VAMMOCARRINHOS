@@ -140,11 +140,14 @@ function phonesInvestigateRegs_(days) {
 }
 
 // IP público da última sincronização: diz em qual Wi-Fi de base o celular está. Opcional.
+// Só a busca do Headwind traz publicIp: /devices/number/{n} não tem o campo (30/12, sempre voltava vazio).
 function phonesInvestigateIp_(raw) {
   try {
-    var response = phonesHeadwindRequest_('/rest/private/devices/number/' + encodeURIComponent(raw.number), 'get');
-    var full = response.data && (response.data.device || response.data);
-    return full && String(full.id) === String(raw.id) ? String(full.publicIp || '') : '';
+    var response = phonesHeadwindRequest_('/rest/private/devices/search', 'post', { pageNum: 1, pageSize: 200, value: String(raw.number || '') });
+    var items = response.data && response.data.devices && response.data.devices.items || [];
+    var hit = items.filter(function (item) { return String(item.id) === String(raw.id); })[0];
+    if (!hit) console.error('phonesInvestigateIp_: aparelho ' + raw.id + ' não veio na busca do Headwind por "' + raw.number + '"');
+    return hit ? String(hit.publicIp || '') : '';
   } catch (error) {
     console.error('phonesInvestigateIp_: ' + String(error && error.message || error).split('\n')[0]);
     return '';

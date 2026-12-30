@@ -146,6 +146,21 @@ test('the check-in reader reports the provider reason on every failure', ({ ctx,
   assert.match(ctx.phonesInvestigateRegs_(30).error, /timed out/);
   reply = { throws: 'DNS error: carts.invalid' };
   assert.match(ctx.phonesInvestigateRegs_(30).error, /DNS error/);
+  // Respostas com o formato real do Headwind: /devices/number/{n} não traz publicIp; só a busca traz.
+  const mdmCalls = [];
+  ctx.phonesHeadwindRequest_ = (path, method, payload) => {
+    mdmCalls.push({ path, method, payload });
+    if (path.indexOf('/rest/private/devices/number/') === 0) return { status: 'OK', data: { id: 12, number: 'Celular 12', configurationId: 2, lastUpdate: 1, info: { imei: '490154203237518' } } };
+    if (path === '/rest/private/devices/search') return { status: 'OK', data: { devices: { items: [
+      { id: 120, number: 'Celular 120', publicIp: '203.0.113.8' },
+      { id: 12, number: 'Celular 12', publicIp: '198.51.100.20' }
+    ] } } };
+    throw new Error('unexpected Headwind path ' + path);
+  };
+  assert.equal(ctx.phonesInvestigateIp_({ id: '12', number: 'Celular 12' }), '198.51.100.20', 'the IP comes from the search, matched by id, not by a similar number');
+  assert.deepEqual(copy(mdmCalls.pop()), { path: '/rest/private/devices/search', method: 'post', payload: { pageNum: 1, pageSize: 200, value: 'Celular 12' } });
+  assert.equal(ctx.phonesInvestigateIp_({ id: '99', number: 'Celular 99' }), '');
+  assert.match(errors.join('\n'), /aparelho 99 não veio na busca/, 'a phone missing from the search is logged, not swallowed');
   ctx.phonesHeadwindRequest_ = () => { throw new Error('MDM_UNAVAILABLE: 502'); };
   assert.equal(ctx.phonesInvestigateIp_({ id: '12', number: 'Celular 12' }), '');
   assert.match(errors.join('\n'), /MDM_UNAVAILABLE: 502/, 'the IP lookup failure is logged, not swallowed');
