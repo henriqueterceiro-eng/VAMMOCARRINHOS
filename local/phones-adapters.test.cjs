@@ -62,8 +62,16 @@ context.phonesDirectory_ = () => ({ people: [] }); context.phonesPeopleDirectory
 context.phonesRepository_ = () => ({ records: () => ({}), pendingForDevice: () => null });
 context.phonesGateway_ = () => ({ list: () => [{ id: '101', base: 'Mooca', description: '', serial: '1' }, { id: '201', base: 'Osasco', description: '', serial: '2', lat: 10, lon: 20 }] });
 context.LOC_CACHE_S = 300;
-check('authenticated list never returns another team device or location', () => { const result = context.phonesDispatch_({ _action: 'phones.list', credential: 'test', role: 'gestor', central: true }); assert.equal(result.ok, true); assert.deepEqual(Array.from(result.devices, item => item.deviceId), ['101']); });
-check('a forged requested base is rejected by the backend', () => { const result = context.phonesDispatch_({ _action: 'phones.list', credential: 'test', base: 'Osasco' }); assert.equal(result.ok, false); assert.equal(result.error.code, 'FORBIDDEN'); });
+// 30/12/2026: o líder vê o celular de outra base, só leitura e SEM posição (regra do Terceiro).
+check('another team device comes read-only and never with its location', () => { const result = context.phonesDispatch_({ _action: 'phones.list', credential: 'test', role: 'gestor', central: true }); assert.equal(result.ok, true); assert.deepEqual(Array.from(result.devices, item => item.deviceId), ['101', '201']); const other = result.devices.find(item => item.deviceId === '201'); assert.equal(other.readOnly, true); assert.equal(other.lat, undefined); assert.equal(other.lon, undefined); assert.ok(!('pending' in other)); assert.equal(result.devices.find(item => item.deviceId === '101').readOnly, undefined); });
+check('another requested base is read-only for the list and forbidden for every other action', () => {
+  const read = context.phonesDispatch_({ _action: 'phones.list', credential: 'test', base: 'Osasco' });
+  assert.equal(read.ok, true); assert.deepEqual(Array.from(read.devices, item => item.deviceId + ':' + item.readOnly), ['201:true']);
+  const write = context.phonesDispatch_({ _action: 'phones.history', credential: 'test', base: 'Osasco', deviceId: '201' });
+  assert.equal(write.ok, false); assert.equal(write.error.code, 'FORBIDDEN');
+  const unknown = context.phonesDispatch_({ _action: 'phones.list', credential: 'test', base: 'Marte' });
+  assert.equal(unknown.ok, false); assert.equal(unknown.error.code, 'FORBIDDEN');
+});
 check('a person hired only in the maintenance register is offered as recipient, an inactive one is not', () => {
   const before = context.phonesPeopleDirectory_;
   context.phonesPeopleDirectory_ = () => ({ people: [{ email: 'novo.mecanico@vammo.com', name: 'Novo Mecanico', base: '', active: true, source: 'mechanics' }, { email: 'inativo.teste@vammo.com', name: 'Inativo', base: '', active: false }] });

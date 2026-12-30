@@ -48,7 +48,11 @@ var PhonesDomain = (function () {
     if (previous) return raw.replace(new RegExp(previous.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), nextEmail).trim();
     return [raw.trim(), nextEmail].filter(Boolean).join('\n');
   }
+  // canSee = ALTERAR (e ver tudo): gestão central ou a própria base.
   function canSee(actor, base) { return actor.central || !!base && actor.bases.indexOf(base) >= 0; }
+  // canView = só VER (30/12/2026, pedido do Terceiro): todo líder com alguma base vê o celular das outras,
+  // sem posição e sem alterar. Alteração, histórico e localização seguem no canSee.
+  function canView(actor, base) { return actor.central || !!base && (actor.bases || []).length > 0; }
   /* Damage approval belongs to the base coordinator or to management (every
    * base). Central custody alone never approves: the roles come only from the
    * Celulares_Aprovadores register kept by central management. */
@@ -99,15 +103,17 @@ var PhonesDomain = (function () {
       return ports.gateway.list().map(function (raw) { return view(raw, records[String(raw.id)]); })
         .filter(function (device) { return canSee(actor, device.base); });
     }
-    function scopeDevice(actor, id) {
+    function scopeDevice(actor, id, readOnly) {
       if (!/^\d+$/.test(String(id))) fail('INVALID_DEVICE', 'Identificação do aparelho inválida.');
       var raw = ports.gateway.get(String(id));
       if (!raw) fail('NOT_FOUND', 'Aparelho não encontrado no Headwind.');
       var record = ports.repository.record(String(id));
       var device = view(raw, record);
-      if (!canSee(actor, device.base)) fail('FORBIDDEN', 'Este aparelho não pertence à sua equipe.');
+      if (!(readOnly ? canView : canSee)(actor, device.base)) fail('FORBIDDEN', 'Este aparelho não pertence à sua equipe.');
       return { raw: raw, record: record, device: device };
     }
+    // Leitura de celular de outra base (o "IAgo, me ajuda"): nunca serve para alterar.
+    function viewDevice(actor, id) { return scopeDevice(actor, id, true); }
     function history(actor, id) {
       scopeDevice(actor, id);
       return ports.repository.history(String(id));
@@ -146,7 +152,9 @@ var PhonesDomain = (function () {
             if(!device.ownerEmail||device.syncStatus!=='confirmed')fail('NAME_REQUIRES_OWNER','Confira o responsável atual antes de atualizar o nome pelo e-mail.');
             request.toEmail=device.ownerEmail;request.toBase=device.base;
             if(!ports.gateway.rename)fail('MDM_UNSUPPORTED','A atualização de nome ainda não está disponível nesta integração.');
-          }else if (!canSee(actor, request.toBase) || ports.bases.indexOf(request.toBase) < 0) fail('FORBIDDEN', 'Você não pode atribuir celulares a esta equipe.');
+          // O aparelho precisa ser da equipe de quem altera (scopeDevice acima); o destino pode ser outra base:
+          // o líder dono transfere o celular que passou a ser usado lá (30/12/2026, pedido via Slack).
+          }else if (ports.bases.indexOf(request.toBase) < 0) fail('FORBIDDEN', 'Você não pode atribuir celulares a esta equipe.');
           if (request.kind === 'assign') {
             var person = ports.directory().find(function (p) { return email(p.email) === request.toEmail && p.active !== false; });
             if (!person) fail('INVALID_RECIPIENT', 'O colaborador não está no cadastro autorizado. Atualize o cadastro antes de transferir.');
@@ -220,8 +228,8 @@ var PhonesDomain = (function () {
       scopeDevice(actor, operation.deviceId);
       return transfer(actor, Object.assign({}, operation.originalRequest, { operationId: operationId }), true);
     }
-    return { list: list, history: history, transfer: transfer, reconcile: reconcile, scopeDevice: scopeDevice };
+    return { list: list, history: history, transfer: transfer, reconcile: reconcile, scopeDevice: scopeDevice, viewDevice: viewDevice };
   }
-  return { create: create, owner: owner, canSee: canSee, view: view, fail: fail, nameFromEmail:nameFromEmail,numberFor:numberFor,reserveName:reserveName,isStockName:isStockName,
+  return { create: create, owner: owner, canSee: canSee, canView: canView, view: view, fail: fail, nameFromEmail:nameFromEmail,numberFor:numberFor,reserveName:reserveName,isStockName:isStockName,
     approverRole: approverRole, approverEntry: approverEntry, approvalScope: approvalScope, canApprove: canApprove };
 })();

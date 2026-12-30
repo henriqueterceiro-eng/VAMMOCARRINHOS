@@ -168,11 +168,12 @@ function phonesInvestigateIpBases_() {
 }
 
 function phonesInvestigate_(actor, services, deviceId) {
-  var scoped = services.app.scopeDevice(actor, deviceId);
+  // Só leitura: o líder também investiga celular de outra base (30/12/2026); alterar segue restrito.
+  var scoped = services.app.viewDevice(actor, deviceId);
   var checkins = phonesInvestigateRegs_(PHONES_INVESTIGATE_DAYS);
   return PhonesInvestigate.analyze({
     device: scoped.device, publicIp: phonesInvestigateIp_(scoped.raw), ipBases: phonesInvestigateIpBases_(), regs: checkins.regs, regsError: checkins.error,
     devices: services.app.list({ central: true, bases: PHONES_BASES }), people: services.directory.people,
-    canSee: function (base) { return PhonesDomain.canSee(actor, base); }, now: Date.now(), days: PHONES_INVESTIGATE_DAYS
+    canSee: function (base) { return PhonesDomain.canView(actor, base); }, now: Date.now(), days: PHONES_INVESTIGATE_DAYS
   });
 }

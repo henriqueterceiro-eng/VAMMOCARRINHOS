@@ -12,7 +12,22 @@ assert.equal(inspect({},[]).alert.code,'access_unregistered_device');
 assert.equal(inspect({},[device,device]).alert.code,'access_ambiguous_device');
 assert.equal(inspect({},[{...device,ownerEmail:''}]).alert.code,'access_unassigned_device');
 assert.equal(inspect({},[{...device,syncStatus:'conflict'}]).alert.code,'access_device_conflict');
-assert.equal(inspect({aparelho:null}).status,'unverifiable');assert.equal(inspect({aparelho:{imei:'IMEI'}}).status,'unverifiable');
+// Sem IMEI válido (30/12/2026): confere pelo celular cadastrado em nome de quem retirou. Mesma base = sem flag.
+assert.equal(inspect({aparelho:null}).status,'matched');assert.equal(inspect({aparelho:{imei:'IMEI'}}).status,'matched');
+{
+  const away={...device,id:'device-osasco',deviceId:'device-osasco',number:'Celular 77',base:'Osasco',lastUpdate:now-5000};
+  const flag=inspect({aparelho:null},[away]);
+  assert.equal(flag.status,'flagged');assert.equal(flag.alert.code,'access_person_other_base');assert.equal(flag.alert.base,'Mooca','the flag lives in the cart base');
+  assert.equal(flag.alert.id,'cart-access:'+record.id);assert.equal(flag.alert.evidence.phoneBase,'Osasco');assert.equal(flag.alert.evidence.deviceId,'device-osasco');
+  assert.ok(flag.alert.title.includes('Osasco')&&flag.alert.title.includes('Mooca'),flag.alert.title);
+  assert.equal(inspect({aparelho:null,tipo:'checkout'},[away]).status,'unverifiable','the return would repeat the same flag');
+  assert.equal(inspect({aparelho:null,ts:new Date(now-49*3600e3).toISOString()},[away]).status,'unverifiable','older than 48 h: the 90-day history never floods');
+  assert.equal(inspect({aparelho:null},[away,device]).status,'matched','a phone also in the cart base is not a deviation');
+  assert.equal(inspect({aparelho:null},[]).status,'unverifiable','no phone registered: nothing to compare');
+  assert.equal(inspect({aparelho:null},[{...away,syncStatus:'conflict'}]).status,'unverifiable','a divergent registration is not evidence');
+  assert.equal(inspect({aparelho:null},[{...away,assignedAt:new Date(now).toISOString()}]).status,'assignment_after_record');
+  assert.equal(inspect({aparelho:{imei}},[away]).alert.code,'access_base_mismatch','with IMEI the device rule still comes first');
+}
 assert.equal(inspect({integrityIssue:true}).status,'unverifiable');
 assert.equal(inspect({},[{...device,assignedAt:new Date(now).toISOString()}]).status,'assignment_after_record');
 const foreign=inspect({},[{...device,base:'Osasco',ownerEmail:'privado.outra.base@vammo.com'}]).alert;
@@ -37,6 +52,19 @@ tables={};writes=[];raw=[{...device,description:record.mecanico}];scan();assert.
 raw=[{...device,description:'outro.teste@vammo.com'}];scan();assert.equal(Object.keys(tables.Agente_Alertas||{}).length,0,'a later reassignment cannot retroactively flag a matched record');
 tables={};writes=[];failEvaluations=true;assert.throws(()=>scan(),/storage failure/);assert.ok(tables.Agente_Alertas['cart-access:'+record.id],'the flag survives a partial write');
 tables.Agente_Alertas['cart-access:'+record.id].reviewStatus='checked';failEvaluations=false;scan();assert.equal(tables.Agente_Alertas['cart-access:'+record.id].reviewStatus,'checked');
+
+// Pelo responsável na varredura (30/12/2026): grava só a flag; o que bate com a base não pega lock nem grava.
+{
+  const plain={...record,id:'record-person-1'};delete plain.aparelho;
+  tables={};writes=[];gatewayCalls=0;raw=[{...device,id:'31',imei:'',base:'Osasco',description:record.mecanico}];
+  scan([plain]);assert.deepEqual(writes,['Agente_Alertas','Agente_Acessos']);
+  const saved=tables.Agente_Alertas['cart-access:record-person-1'];assert.equal(saved.code,'access_person_other_base');assert.equal(saved.reviewStatus,'open');assert.equal(saved.evidence.deviceId,'31');
+  scan([plain]);assert.equal(gatewayCalls,1,'a flagged record is evaluated once');
+  tables={};writes=[];gatewayCalls=0;raw=[{...device,id:'31',imei:'',base:'Mooca',description:record.mecanico}];
+  scan([plain]);scan([plain]);assert.deepEqual(writes,[],'same base: nothing written');assert.equal(gatewayCalls,2,'re-checked while inside the window');
+  gatewayCalls=0;scan([{...plain,ts:new Date(now-72*3600e3).toISOString()}]);assert.equal(gatewayCalls,0,'an old return never polls the MDM');
+  scan([{...plain,tipo:'checkout'}]);assert.equal(gatewayCalls,0,'a return never polls the MDM');
+}
 
 // Source reads K:L and the JSON fallback without invalidating visual-analysis hashes.
 const row=['source-1','checkin','MC 03','',record.mecanico,0,ts,'','','',imei,'MC03'];

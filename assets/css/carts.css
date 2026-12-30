@@ -41,3 +41,6 @@
 .cart-phone-link:hover{background:#eef7fb}
 @media(max-width:600px){.fleet-cart>button.fleet-cart-phone,.cart-phone-link{min-height:44px}}
 @media(max-width:600px){.fleet-cart>button.fleet-cart-phone::after{content:"Ver \203A"}.fleet-cart>.fleet-cart-phone{white-space:nowrap}}
+.fleet-cart-phone[data-phone-away=true]{color:#7a4500;font-weight:700}.fleet-cart>.fleet-cart-phone[data-phone-away=true]{background:#fff4e0}
+.cart-selection-facts .cart-phone-away{display:block;margin-top:4px;font-size:13px;color:#7a4500;font-weight:700}
+@media(max-width:600px){.fleet-cart>.fleet-cart-phone[data-phone-away=true]{white-space:normal}}

@@ -89,3 +89,9 @@
 /* Aberto pelo card do carrinho: só um celular, com a saída à vista. */
 .phones-triage .phones-only { flex: 1 1 260px; align-self: center; margin: 0; color: #163247; font: 600 15px/1.35 Barlow, Arial, sans-serif; }
 .phones-triage [data-phone-only-clear] { padding-right: 14px; border-color: #0b6f94; color: #0b6f94; font-weight: 700; }
+
+/* Celular de outra equipe (30/12/2026): só ver. O selo diz "só ver"; a cor só reforça. */
+.phone-card.phone-readonly .phone-base { background: #fff1d6; color: #6b4300; }
+.phone-ask { display: grid; gap: 6px; margin: 10px 0 14px; font-weight: 600; color: #163247; }
+.phone-ask textarea { min-height: 150px; font: 400 14px/1.45 Barlow, Arial, sans-serif; color: #163247; }
+#phone-ask-status[data-copied="true"] { color: #16633d; font-weight: 700; }

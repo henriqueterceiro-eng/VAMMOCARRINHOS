@@ -56,7 +56,7 @@
   }
   function privateRequest(input){
     state=load();const user=actor(input),base=input.base||'';
-    if(base&&!PhonesDomain.canSee(user,base))throw Object.assign(new Error('Equipe não autorizada nesta conta fictícia.'),{code:'FORBIDDEN'});
+    if(base&&!(input._action==='phones.list'?PhonesDomain.canView:PhonesDomain.canSee)(user,base))throw Object.assign(new Error('Equipe não autorizada nesta conta fictícia.'),{code:'FORBIDDEN'});
     if(String(input._action).startsWith('ncFlow.')){
       const ncs=state.ncs.map(n=>({...n,base:state.carts.find(c=>AgentDomain.cart(c.nome)===AgentDomain.cart(n.carrinho))?.base||AgentDomain.base(n.carrinho)}));
       if(!state.ncFlow)state.ncFlow=NcStockDomain.create(state.estoque,ncs);state.ncFlow.ncs=ncs;
@@ -76,17 +76,20 @@
     }
     const app=phoneApp();
     if(input._action==='phones.list'){
-      const devices=app.list(user).filter(d=>!base||d.base===base);
+      // Como o servidor (phonesReadOnlyDevices_): o líder também vê, só leitura, os celulares das outras bases.
+      const mine=app.list(user),own=new Set(mine.map(d=>d.deviceId));
+      const others=user.central?[]:app.list({central:true,bases:PhonesDomain.BASES||user.bases}).filter(d=>!own.has(d.deviceId)&&PhonesDomain.canView(user,d.base)&&!PhonesDomain.canSee(user,d.base)).map(d=>{const v={...d};['lat','lon','locTs','locFonte','pending','lifecyclePending','offboarding','publicIp'].forEach(k=>delete v[k]);v.readOnly=true;return v;});
+      const devices=mine.concat(others).filter(d=>!base||d.base===base);
       // Os mesmos alertas do IAgo por aparelho, como o servidor (phonesCardAlerts_): o card mostra o pior.
       const cardAlerts=AgentDomain.phoneAlertsByDevice(app.list({central:true,bases:PhonesDomain.BASES||user.bases}),state.people,Date.now(),state.config.limits);
-      devices.forEach(d=>{d.alerts=cardAlerts[d.deviceId]||[];const pending=Object.values(state.operations).find(op=>op.deviceId===d.deviceId&&op.state==='pending');if(pending)d.pending={id:pending.id,actorEmail:pending.actorEmail,canReconcile:user.central||pending.actorSub===user.sub}});
-      return {ok:true,devices,people:state.people.filter(p=>PhonesDomain.canSee(user,p.base)&&(!base||p.base===base)),actor:user,bases:user.bases,serverTime:new Date().toISOString(),locationCacheSeconds:300};
+      devices.forEach(d=>{d.alerts=cardAlerts[d.deviceId]||[];if(d.readOnly)return;const pending=Object.values(state.operations).find(op=>op.deviceId===d.deviceId&&op.state==='pending');if(pending)d.pending={id:pending.id,actorEmail:pending.actorEmail,canReconcile:user.central||pending.actorSub===user.sub}});
+      return {ok:true,devices,people:state.people.filter(p=>!base||!p.base||p.base===base),actor:user,bases:user.bases,allBases:['Mooca','Osasco','SBC','São Mateus','Campinas'],serverTime:new Date().toISOString(),locationCacheSeconds:300};
     }
     if(input._action==='phones.history')return {ok:true,history:app.history(user,input.deviceId)};
     // "IAgo, me ajuda": a mesma regra do servidor (PhonesInvestigate.gs) sobre os registros fictícios.
     if(input._action==='phones.investigate'){
-      const scoped=app.scopeDevice(user,input.deviceId),regs=state.records.map(r=>({ts:r.ts,tipo:r.tipo,carrinho:r.carrinho,mecanico:r.mecanico,imei:r.aparelho?.imei||'',aparelho:r.aparelho?.numero||''}));
-      return {ok:true,...PhonesInvestigate.analyze({device:scoped.device,regs,devices:app.list({central:true,bases:PhonesDomain.BASES||user.bases}),people:state.people,canSee:b=>PhonesDomain.canSee(user,b),now:Date.now(),days:30})};
+      const scoped=app.viewDevice(user,input.deviceId),regs=state.records.map(r=>({ts:r.ts,tipo:r.tipo,carrinho:r.carrinho,mecanico:r.mecanico,imei:r.aparelho?.imei||'',aparelho:r.aparelho?.numero||''}));
+      return {ok:true,...PhonesInvestigate.analyze({device:scoped.device,regs,devices:app.list({central:true,bases:PhonesDomain.BASES||user.bases}),people:state.people,canSee:b=>PhonesDomain.canView(user,b),now:Date.now(),days:30})};
     }
     if(input._action==='phones.location')return {ok:true,device:app.scopeDevice(user,input.deviceId).device};
     if(input._action==='phones.transfer'||input._action==='phones.reconcile'){

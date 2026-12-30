@@ -32,6 +32,27 @@ function phonesFlagOffboarding_(devices) {
   });
   return offboarding;
 }
+// Celulares de outras bases para um líder (30/12/2026): só leitura. Sem posição (o Localizar é da própria
+// base), sem detalhe de avaria, sem desligamento (dado de RH) e sem pendência; o servidor recusa qualquer
+// alteração, histórico ou localização deles (scopeDevice usa o canSee).
+// Função, não constante: PHONES_BASES vem de outro arquivo e a ordem de carga do GAS não é garantida.
+function phonesViewAllActor_() { return { sub: '', email: '', central: true, bases: PHONES_BASES.slice(), approverBases: [] }; }
+function phonesReadOnlyView_(device) {
+  var view = Object.assign({}, device), life = device.lifecycle;
+  ['lat', 'lon', 'locTs', 'locFonte', 'pending', 'lifecyclePending', 'offboarding', 'publicIp'].forEach(function (key) { delete view[key]; });
+  view.lifecycle = life ? { id: life.id, status: life.status, custody: life.custody } : null;
+  view.readOnly = true;
+  return view;
+}
+function phonesReadOnlyDevices_(actor, everyDevice, lifecycle, mine) {
+  var own = {};
+  mine.forEach(function (device) { own[device.deviceId] = true; });
+  var all = lifecycle ? lifecycle.decorate(phonesViewAllActor_(), everyDevice) : everyDevice;
+  return all.filter(function (device) {
+    return !own[device.deviceId] && !device.missingRegistration && !device.registrationCandidateFor &&
+      PhonesDomain.canView(actor, device.base) && !PhonesDomain.canSee(actor, device.base);
+  }).map(phonesReadOnlyView_);
+}
 function phonesDispatch_(request) {
   try {
     var actor = phonesActor_(request.credential), services = phonesServices_(), directory = services.directory;
@@ -51,7 +72,8 @@ function phonesDispatch_(request) {
       return { ok: true, enrolled: enrolled };
     }
     var selectedBase = String(request.base || '');
-    if (selectedBase && (!PhonesDomain.canSee(actor, selectedBase) || PHONES_BASES.indexOf(selectedBase) < 0)) PhonesDomain.fail('FORBIDDEN', 'Você não tem acesso a esta base.');
+    var mayRead = action === 'phones.list' ? PhonesDomain.canView : PhonesDomain.canSee;
+    if (selectedBase && (!mayRead(actor, selectedBase) || PHONES_BASES.indexOf(selectedBase) < 0)) PhonesDomain.fail('FORBIDDEN', 'Você não tem acesso a esta base.');
     if(action.indexOf('phones.lifecycle.')===0){
       if(!lifecycle)PhonesDomain.fail('NOT_CONFIGURED','O fluxo de avaria ainda não está disponível.');
       if(action==='phones.lifecycle.detail')return Object.assign({ok:true},lifecycle.detail(actor,String(request.assetId||'')));
@@ -64,20 +86,26 @@ function phonesDispatch_(request) {
     }
     if (action === 'phones.list') {
       var everyDevice = app.list({central:true,bases:PHONES_BASES});
-      var devices = lifecycle?lifecycle.decorate(actor,everyDevice):everyDevice.filter(function (device) { return PhonesDomain.canSee(actor, device.base); });devices=devices.filter(function (device) { return !selectedBase || device.base === selectedBase; });
+      var devices = lifecycle?lifecycle.decorate(actor,everyDevice):everyDevice.filter(function (device) { return PhonesDomain.canSee(actor, device.base); });
+      // Outras bases (30/12/2026): o líder vê, só leitura. Ver phonesReadOnlyView_.
+      if (!actor.central) devices = devices.concat(phonesReadOnlyDevices_(actor, everyDevice, lifecycle, devices));
+      devices=devices.filter(function (device) { return !selectedBase || device.base === selectedBase; });
       // Alertas do IAgo por aparelho (duplicado se vê entre todas as bases); só seguem os dos aparelhos visíveis.
       var cardAlerts = phonesCardAlerts_(everyDevice, directory.people);
       devices.forEach(function (device) {
         if (cardAlerts) device.alerts = cardAlerts[device.deviceId] || [];
+        if (device.readOnly) return;
         var pending = repository.pendingForDevice(device.deviceId);
         if (pending && !device.lifecyclePending) device.pending = { id: pending.id, actorEmail: pending.actorEmail, canReconcile: actor.central || pending.actorSub === actor.sub };
       });
       // Owners dismissed in the maintenance register: the phone must be collected within 48 hours.
-      var offboarding = lifecycle ? phonesFlagOffboarding_(devices) : null;
+      // Só nos celulares que a pessoa altera: desligamento é dado de RH da outra base.
+      var offboarding = lifecycle ? phonesFlagOffboarding_(devices.filter(function (device) { return !device.readOnly; })) : null;
+      // Todos os ativos: o líder dono pode entregar o celular a alguém de outra base (transferência entre bases).
       var recipients = directory.people.filter(function (person) {
-        return person.active && (actor.central || !person.base || actor.bases.indexOf(person.base) >= 0) && (!selectedBase || !person.base || person.base === selectedBase);
+        return person.active && (!selectedBase || !person.base || person.base === selectedBase);
       }).map(function(person){return Object.assign({},person,{deviceName:PhonesDomain.nameFromEmail(person.email)});});
-      return { ok: true, devices: devices, people: recipients, actor: actor, bases: actor.bases, approvers: phonesVisibleApprovers_(actor, directory),
+      return { ok: true, devices: devices, people: recipients, actor: actor, bases: actor.bases, allBases: PHONES_BASES.slice(), approvers: phonesVisibleApprovers_(actor, directory),
         automaticDeviceNames:typeof gateway.rename==='function',lifecycleEnabled:!!lifecycle,locationCacheSeconds: LOC_CACHE_S, serverTime: new Date().toISOString(),
         offboarding: offboarding ? { checkedAt: offboarding.checkedAt || '', stale: !!offboarding.stale, error: offboarding.error || '', incomplete: !!offboarding.incomplete } : null,
         enrollment: !!actor.central && !!lifecycle };

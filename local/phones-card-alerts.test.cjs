@@ -37,10 +37,12 @@ test('every visible phone carries its IAgo alerts, without evidence or other peo
   for (const d of list.devices) for (const a of d.alerts) assert.deepEqual(Object.keys(a).sort(), ['action', 'code', 'detail', 'severity']);
 });
 
-test('a leader sees the duplicate found in another base, but not the other base phone', () => {
+// 30/12/2026: o celular da outra base vem só leitura (sem posição); o alerta do celular do líder segue igual.
+test('a leader sees the duplicate found in another base, and the other base phone only read-only', () => {
   const f = setup();
   const list = f.list('leader');
-  assert.deepEqual(list.devices.map(d => d.deviceId), ['1']);
+  assert.deepEqual(list.devices.map(d => d.deviceId + ':' + !!d.readOnly), ['1:false', '3:true']);
+  assert.equal(list.devices[1].lat, undefined);
   assert.deepEqual(f.codes(list, '1'), ['duplicate_hardware', 'inactive']);
   assert.ok(!JSON.stringify(list.devices[0].alerts).includes('SBC'), 'the alert text does not reveal the other base');
 });
