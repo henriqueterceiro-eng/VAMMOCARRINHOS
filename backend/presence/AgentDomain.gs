@@ -159,5 +159,13 @@ var AgentDomain = (function () {
     return chosen;
   }
 
-  return { defaults: DEFAULTS, settings: settings, cart: cart, base: base, phoneAlerts: phoneAlerts, observation: observation, investigate: investigate, investigateNc:investigateNc,ncAnchor:ncAnchor,investigateCart: investigateCart, investigationCandidates: investigationCandidates, mergeAlerts: mergeAlerts };
+  // Os mesmos alertas, agrupados por aparelho, para o card da Gestão de celulares mostrar o pior (30/12/2026).
+  // Sem evidence: o card já tem bateria, última conexão e responsável no próprio aparelho.
+  function phoneAlertsByDevice(devices, people, now, options) {
+    return phoneAlerts(devices, people, now, options).reduce(function (out, alert) {
+      (out[alert.entityId] = out[alert.entityId] || []).push({ code: alert.code, severity: alert.severity, detail: alert.detail, action: alert.action });
+      return out;
+    }, {});
+  }
+  return { defaults: DEFAULTS, settings: settings, cart: cart, base: base, phoneAlerts: phoneAlerts, phoneAlertsByDevice: phoneAlertsByDevice,observation: observation, investigate: investigate, investigateNc:investigateNc,ncAnchor:ncAnchor,investigateCart: investigateCart, investigationCandidates: investigationCandidates, mergeAlerts: mergeAlerts };
 })();

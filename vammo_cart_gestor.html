@@ -28,6 +28,7 @@
 <link rel="stylesheet" href="assets/css/carts.css?v=2423d5cbafc9">
 <link rel="stylesheet" href="assets/css/nc-workflow.css?v=7c03368b6687">
 <link rel="stylesheet" href="assets/css/phones-lifecycle.css?v=634a7331761c">
+<link rel="stylesheet" href="assets/css/phones-cards.css?v=93fcc4a77fa1">
 </head>
 <body class="app-gestor">
 <a class="skip-link" href="#main-content">Ir para o conteúdo</a>
@@ -382,6 +383,7 @@
         <div id="phones-content" hidden>
           <div class="phones-toolbar"><label>Buscar aparelho ou responsável<input id="phones-search" type="search" placeholder="Nome, e-mail, patrimônio, serial ou IMEI" oninput="VammoPhones.render()"></label><label>Equipe<select id="phones-base" onchange="VammoPhones.changeBase()"></select></label><label>Situação<select id="phones-filter" onchange="VammoPhones.render()"><option value="">Todas as situações</option><option value="assigned">Com responsável</option><option value="awaiting_return">Aguardando devolução</option><option value="available">Disponíveis</option><option value="unassigned">Sem responsável</option><option value="life:damaged">Avariados</option><option value="life:approval">Avaria aguardando aprovação</option><option value="life:awaiting_repair">Aguardando conserto (aprovados)</option><option value="life:repair">Em conserto</option><option value="life:collect">Desligados: celular a recolher</option><option value="life:offboarding">Recolhidos de desligados (aguardando reset)</option><option value="life:configuring">Aguardando configuração/testes</option><option value="life:reserved">Reservados — aguardando entrega</option><option value="life:retired">Baixados</option><option value="offline">Sem conexão recente</option><option value="pending">Atualização em conferência</option></select></label><label>Defeito<select id="phones-defect" onchange="VammoPhones.render()"><option value="">Todos os defeitos</option><option value="screen">Tela/toque</option><option value="battery">Bateria/carga</option><option value="connector">Conector</option><option value="no_power">Não liga</option><option value="liquid">Líquido</option><option value="housing">Carcaça</option><option value="other">Outro</option></select></label></div>
           <div class="phones-summary" id="phones-summary" aria-live="polite"></div>
+          <div id="phones-triage" class="phones-triage" role="group" aria-label="Filtrar pela situação do celular"></div>
           <p class="phones-summary" id="phones-lifecycle-summary" aria-live="polite" hidden></p>
           <section id="phones-base-board" class="phones-board" aria-label="Celulares por base: avarias e desligamentos" hidden></section>
           <details id="phones-approvers" class="phones-approvers" hidden></details>
@@ -924,7 +926,8 @@
 
 <script src="assets/js/domain.js?v=744340189827" defer></script>
 <script src="assets/js/interface.js?v=227a4f579301" defer></script>
-<script src="assets/js/phones.js?v=c3fb97a4aafe" defer></script>
+<script src="assets/js/phones-status.js?v=ff4c49a2c81e" defer></script>
+<script src="assets/js/phones.js?v=98147e65dc6c" defer></script>
 <script src="assets/js/phones-lifecycle.js?v=06eb1cbf78c7" defer></script>
 <script src="assets/js/agent.js?v=1f6a5806176b" defer></script>
 <script src="assets/js/iago-chat.js?v=9a3180c67d4e" defer></script>

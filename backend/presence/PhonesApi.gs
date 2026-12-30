@@ -13,6 +13,15 @@ function phonesServices_() {
     transfer:function(user,input,lifeId){permittedLifecycleId=lifeId;try{return repository.operation(input.operationId)?app.reconcile(user,input.operationId):app.transfer(user,input);}finally{permittedLifecycleId='';}}});
   return { directory: directory, repository: repository, gateway: gateway, app: app, lifecycle: lifecycle };
 }
+// Card da Gestão de celulares (30/12/2026): os MESMOS alertas do IAgo (AgentDomain.phoneAlerts, limites do
+// agentConfig_), por aparelho. Sem o módulo do IAgo devolve null e a lista segue sem alertas (o card não inventa).
+function phonesCardAlerts_(devices, people) {
+  if (typeof AgentDomain === 'undefined' || typeof AgentDomain.phoneAlertsByDevice !== 'function') return null;
+  var limits;
+  try { limits = agentConfig_().limits; }
+  catch (error) { console.error('phonesCardAlerts_: limites do IAgo ilegíveis, usando o padrão: ' + String(error && error.message || error).split('\n')[0]); }
+  return AgentDomain.phoneAlertsByDevice(devices, people, Date.now(), limits);
+}
 // Owners dismissed in the maintenance register: the phone must be collected within 48 hours.
 // Marks the devices in place and returns the register reading (age, failure, incompleteness).
 function phonesFlagOffboarding_(devices) {
@@ -54,8 +63,12 @@ function phonesDispatch_(request) {
       PhonesDomain.fail('INVALID_ACTION','Etapa de avaria desconhecida.');
     }
     if (action === 'phones.list') {
-      var devices = lifecycle?lifecycle.decorate(actor,app.list({central:true,bases:PHONES_BASES})):app.list(actor);devices=devices.filter(function (device) { return !selectedBase || device.base === selectedBase; });
+      var everyDevice = app.list({central:true,bases:PHONES_BASES});
+      var devices = lifecycle?lifecycle.decorate(actor,everyDevice):everyDevice.filter(function (device) { return PhonesDomain.canSee(actor, device.base); });devices=devices.filter(function (device) { return !selectedBase || device.base === selectedBase; });
+      // Alertas do IAgo por aparelho (duplicado se vê entre todas as bases); só seguem os dos aparelhos visíveis.
+      var cardAlerts = phonesCardAlerts_(everyDevice, directory.people);
       devices.forEach(function (device) {
+        if (cardAlerts) device.alerts = cardAlerts[device.deviceId] || [];
         var pending = repository.pendingForDevice(device.deviceId);
         if (pending && !device.lifecyclePending) device.pending = { id: pending.id, actorEmail: pending.actorEmail, canReconcile: actor.central || pending.actorSub === actor.sub };
       });

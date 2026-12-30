@@ -3,7 +3,7 @@
 (function () {
   const $ = id => document.getElementById(id);
   const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
-  const state = { devices: [], people: [], actor: null, bases: [], credential: '', loading: null, loaded: false, error: '', pending: new Map(), submitting: false, authRendered: false, generation: 0, mapRequest: 0, helpRequest: 0 };
+  const state = { devices: [], people: [], actor: null, bases: [], credential: '', loading: null, loaded: false, error: '', pending: new Map(), submitting: false, authRendered: false, generation: 0, mapRequest: 0, helpRequest: 0, triage: '' };
   const labels = { assigned: 'Com responsável', awaiting_return: 'Aguardando devolução', available: 'Disponível', unassigned: 'Sem responsável' };
   const kinds = { assign: 'Transferência de responsável', return: 'Devolução solicitada', release: 'Devolução recebida', syncName:'Nome atualizado pelo e-mail', enroll: 'Cadastro de celular novo pelo app', reenroll: 'QR de reativação gerado após o reset' };
   const fold = value => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -188,7 +188,7 @@
   function showStage(stage, base) {
     const select = $('phones-base');
     if (!select.disabled && [...select.options].some(option => option.value === base)) select.value = base;
-    $('phones-filter').value = 'life:' + stage; $('phones-search').value = ''; if ($('phones-defect')) $('phones-defect').value = '';
+    $('phones-filter').value = 'life:' + stage; $('phones-search').value = ''; if ($('phones-defect')) $('phones-defect').value = ''; state.triage = '';
     render(); $('phones-list').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   const roleLabel = { coordenador: 'Coordenador da base', gerente: 'Gerência (todas as bases)' };
@@ -239,33 +239,95 @@
     const query = ($('phones-search').value || '').trim().toLowerCase();
     const base = $('phones-base').value, filter = $('phones-filter').value;
     const scoped = state.devices.filter(item => !item.registrationCandidateFor && (!base || item.base === base));
+    const statuses = new Map(scoped.map(item => [item, cardStatus(item)]));
+    renderTriage(scoped, statuses);
     const visible = scoped.filter(item => {
       const matches = !query || [item.number, item.ownerEmail, personName(item.ownerEmail), item.serial, item.imei, item.deviceId, item.lifecycle?.id, item.lifecycle?.incident?.originOwner, item.lifecycle?.incident?.note].join(' ').toLowerCase().includes(query);
       const status = !filter || (filter.startsWith('life:') ? lifeStage(item) === filter.slice(5) || item.lifecycle?.status === filter.slice(5) : filter === 'offline' ? !item.online : filter === 'pending' ? !!pendingFor(item) || !!item.lifecyclePending : !item.lifecycleUnavailable && item.responsibilityStatus === filter);
       const defect = $('phones-defect')?.value;
-      return matches && status && (!defect || item.lifecycle?.incident?.defect === defect);
-    }).sort((a, b) => Number(!!pendingFor(b)) - Number(!!pendingFor(a)) || Number(b.responsibilityStatus === 'awaiting_return') - Number(a.responsibilityStatus === 'awaiting_return') || Number(a.deviceId) - Number(b.deviceId));
+      return matches && status && (!defect || item.lifecycle?.incident?.defect === defect) && (!state.triage || statuses.get(item).key === state.triage);
+    }).sort((a, b) => cardOrder(statuses.get(a)) - cardOrder(statuses.get(b)) || Number(a.deviceId) - Number(b.deviceId));
     $('phones-summary').textContent = scoped.length + ' aparelho(s) na equipe · ' + scoped.filter(item => item.online).length + ' com conexão recente · ' + scoped.filter(item => item.responsibilityStatus === 'awaiting_return').length + ' aguardando devolução';
     renderBoard(base);
     if ($('phones-lifecycle-summary')) { const count = value => scoped.filter(item => item.lifecycle?.status === value).length, stage = value => scoped.filter(item => lifeStage(item) === value).length; $('phones-lifecycle-summary').hidden = !state.lifecycleEnabled; const candidates = state.devices.filter(item => item.registrationCandidateFor && (!base || item.base === base)).length; $('phones-lifecycle-summary').textContent = stage('approval') + ' avaria(s) aguardando aprovação · ' + stage('awaiting_repair') + ' aguardando conserto · ' + count('repair') + ' em conserto · ' + stage('collect') + ' de desligados a recolher · ' + count('offboarding') + ' recolhido(s) aguardando reset · ' + count('configuring') + ' aguardando configuração/testes · ' + count('reserved') + ' reservado(s) aguardando entrega · ' + count('retired') + ' baixado(s)' + (candidates ? '. ' + candidates + ' cadastro(s) com identificação já conhecida aguardam conferência no retorno de conserto; não somam outro aparelho.' : ''); }
-    $('phones-list').innerHTML = visible.map(item => {
-      const pending = pendingFor(item), hasLocation = Number.isFinite(item.lat) && Number.isFinite(item.lon);
-      const warning = item.syncStatus === 'hardware_changed' ? 'O serial deste cadastro mudou. Confira o aparelho antes de transferir.' : item.syncStatus === 'conflict' ? 'O responsável no Headwind difere do vínculo registrado. Confira quem está com o celular.' : '';
-      const id = escape(item.deviceId);
-      return '<article class="phone-card' + (pending ? ' phone-pending' : '') + '">' +
-        '<div class="phone-card-top"><div><h2>Celular ' + id + '</h2><p>' + escape(item.number || 'Cadastro Headwind') + '</p></div><span class="phone-status ' + (item.online ? 'connected' : '') + '">' + (item.online ? 'Conexão recente' : 'Sem conexão recente') + '</span></div>' +
-        '<div class="phone-owner"><span>Responsável</span><strong>' + escape(item.ownerEmail ? personName(item.ownerEmail) : 'Sem responsável') + '</strong>' + (item.ownerEmail ? '<span>' + escape(item.ownerEmail) + '</span>' : '') + '</div>' +
-        '<div class="phone-detail-row"><span class="responsibility-tag ' + escape(item.responsibilityStatus) + '">' + escape(labels[item.responsibilityStatus] || 'Conferir cadastro') + '</span><span>' + escape(item.base || 'Equipe não definida') + '</span></div>' +
-        '<dl class="phone-metadata"><div><dt>Bateria</dt><dd>' + (item.battery == null ? 'Não informada' : escape(item.battery) + '%') + '</dd></div><div><dt>Última conexão</dt><dd title="' + escape(date(item.lastUpdate)) + '">' + escape(age(item.lastUpdate)) + '</dd></div><div><dt>Serial</dt><dd>' + escape(item.serial || 'Não informado') + '</dd></div><div><dt>IMEI</dt><dd>' + escape(item.imei || 'Não informado') + '</dd></div></dl>' +
-        (warning ? '<p class="phone-warning">' + escape(warning) + '</p>' : '') +
-        (item.nameSyncPending ? '<p class="phone-warning">O nome foi atualizado no Headwind e aguarda sincronização no aparelho. Conecte o celular e atualize o Headwind.</p>' : '') +
-        (lifeStage(item) === 'collect' ? '<div class="phone-offboarding' + (item.offboarding.overdue ? ' is-late' : '') + '"><p>' + escape(collectText(item.offboarding)) + '</p><button type="button" class="phone-primary" data-phone-lifecycle="' + id + '" data-life-start="collect" ' + (pending || item.lifecyclePending ? 'disabled' : '') + '>Recolher celular</button></div>' : '') +
-        (state.lifecycleEnabled ? '<div class="phone-life-state">' + (item.lifecycle ? '<strong>' + escape(({normal:'Operacional',damaged:'Avariado',repair:'Em conserto',configuring:'Aguardando configuração/testes',reserved:'Reservado — aguardando entrega',retired:'Baixado',offboarding:'Recolhido de desligado — aguardando reset'})[item.lifecycle.status]) + (lifeStage(item) === 'approval' ? ' — aguardando aprovação' : lifeStage(item) === 'awaiting_repair' ? ' — aprovado, aguardando conserto' : '') + '</strong><span>' + escape(item.lifecycle.id) + ' · ' + escape(({employee:'Com colaborador',base:'Na base',central:'Com a gestão central',repair:'Na assistência',retired:'Retirado de uso'})[item.lifecycle.custody]) + '</span>' + (item.lifecycle.incident ? '<span>' + escape(item.lifecycle.incident.note) + '</span>' : '') + (item.missingRegistration ? '<span>Cadastro não encontrado no Headwind. O patrimônio e o histórico foram preservados.</span>' : '') : '<span>Avaria e substituição mantêm o histórico deste aparelho.</span>') + '</div>' : '') +
-        (pending ? '<div class="phone-pending-note"><p>Atualização em conferência. A entrega não precisa ser repetida.</p>' + (pending.canReconcile !== false ? '<button type="button" data-phone-action="reconcile" data-id="' + id + '">Conferir atualização</button>' : '<p>Aguardando conferência por ' + escape(pending.actorEmail) + '.</p>') + '</div>' : '') +
-        '<div class="phone-actions"><button type="button" data-phone-action="map" data-id="' + id + '" ' + (item.syncStatus !== 'confirmed' || item.lifecycleUnavailable || item.lifecyclePending ? 'disabled' : '') + '>Localizar</button><button type="button" data-phone-action="history" data-id="' + id + '">Histórico</button><button type="button" data-phone-action="help" data-id="' + id + '">IAgo, me ajuda</button><button type="button" class="phone-primary" data-phone-action="transfer" data-id="' + id + '" ' + (pending || item.syncStatus !== 'confirmed' || item.lifecycleUnavailable || item.lifecyclePending ? 'disabled' : '') + '>Alterar responsável</button>' + (state.lifecycleEnabled ? '<button type="button" data-phone-lifecycle="' + id + '" ' + (pending ? 'disabled' : '') + '>Avaria e conserto</button>' : '') + '</div>' +
-        (state.automaticDeviceNames && item.needsNameUpdate && item.ownerEmail && !pending && !item.lifecyclePending && !item.lifecycleUnavailable && item.syncStatus==='confirmed' ? '<button type="button" class="phone-name-sync" data-phone-action="syncName" data-id="'+id+'">Atualizar nome pelo e-mail</button>' : '') +
-        '<p class="phone-location-note">' + (hasLocation ? 'Última posição: ' + escape(date(item.locTs)) + ' · ' + escape(item.locFonte || 'Origem não informada') : 'A posição é consultada ao abrir Localizar.') + '</p></article>';
-    }).join('') || '<div class="phones-empty"><h2>Nenhum celular encontrado</h2><p>' + (state.devices.length ? 'Revise os filtros de equipe, situação e busca.' : 'Os aparelhos aparecem pela equipe cadastrada, mesmo sem check-in em carrinho. Aparelhos sem equipe definida precisam ser vinculados pela gestão central.') + '</p></div>';
+    $('phones-list').innerHTML = visible.map(item => cardHtml(item, statuses.get(item))).join('') || '<div class="phones-empty"><h2>Nenhum celular encontrado</h2><p>' + (state.devices.length ? (state.triage ? 'Nenhum celular nesta situação com os filtros atuais. Toque em Todos para ver a equipe inteira.' : 'Revise os filtros de equipe, situação e busca.') : 'Os aparelhos aparecem pela equipe cadastrada, mesmo sem check-in em carrinho. Aparelhos sem equipe definida precisam ser vinculados pela gestão central.') + '</p></div>';
+  }
+  // Card (30/12/2026): a situação em uma palavra e uma cor no topo; o que fazer; um botão em destaque quando há o que resolver.
+  // A situação vem de assets/js/phones-status.js, que só traduz os alertas do servidor (os mesmos do IAgo).
+  function cardStatus(item) {
+    return window.VammoPhoneStatus.status(item, { now: Date.now(), stage: lifeStage(item), pending: !!pendingFor(item) || !!item.lifecyclePending, canApprove: canApprove(item.base) });
+  }
+  function cardOrder(st) {
+    const groups = window.VammoPhoneStatus.GROUPS.map(group => group.key);
+    return window.VammoPhoneStatus.RANK[st.tone] * 10 + groups.indexOf(st.key);
+  }
+  const ICON_PATHS = {
+    check: 'M20 6 9 17l-5-5', alert: 'M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z',
+    wifiOff: 'M2 2l20 20M8.5 16.5a5 5 0 0 1 7 0M5 12.9a10 10 0 0 1 4.2-2.4M19 12.9a10 10 0 0 0-2.1-1.6M2 8.8a15 15 0 0 1 4.2-2.7M10.7 5.1A15 15 0 0 1 22 8.8M12 20h.01',
+    wifi: 'M5 12.6a10 10 0 0 1 14 0M8.5 16.1a5 5 0 0 1 7 0M2 8.8a15 15 0 0 1 20 0M12 20h.01',
+    userX: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM17 8l5 5M22 8l-5 5',
+    help: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01',
+    wrench: 'M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z',
+    box: 'M3 4h18v4H3zM5 8v11a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8M10 12h4', clock: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 6v6l4 2',
+    pin: 'M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 0 1 16 0zM12 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
+    spark: 'M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2zM19 3v4M21 5h-4',
+    swap: 'M17 2l4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3',
+    battery: 'M4 7h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zM22 11v2',
+    user: 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z'
+  };
+  const icon = name => '<svg class="phone-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="' + (ICON_PATHS[name] || ICON_PATHS.help) + '"/></svg>';
+  const CUSTODY_LABEL = { employee: 'Com colaborador', base: 'Na base', central: 'Com a gestão central', repair: 'Na assistência', retired: 'Retirado de uso' };
+  // Filtros rápidos: quantos celulares da equipe em cada situação. Tocar filtra; tocar de novo volta para todos.
+  function renderTriage(scoped, statuses) {
+    const root = $('phones-triage'); if (!root) return;
+    const count = key => scoped.filter(item => statuses.get(item).key === key).length;
+    if (state.triage && !count(state.triage)) state.triage = '';
+    root.innerHTML = '<button type="button" data-phone-triage="" aria-pressed="' + !state.triage + '">Todos <b>' + scoped.length + '</b></button>' +
+      window.VammoPhoneStatus.GROUPS.map(group => {
+        const n = count(group.key);
+        return '<button type="button" class="tone-' + group.tone + '" data-phone-triage="' + group.key + '" aria-pressed="' + (state.triage === group.key) + '"' + (n ? '' : ' disabled') + '><i aria-hidden="true"></i>' + escape(group.label) + ' <b>' + n + '</b></button>';
+      }).join('');
+  }
+  function cardHtml(item, st) {
+    const pending = pendingFor(item), hasLocation = Number.isFinite(item.lat) && Number.isFinite(item.lon), id = escape(item.deviceId), life = item.lifecycle;
+    const mapOff = item.syncStatus !== 'confirmed' || item.lifecycleUnavailable || item.lifecyclePending, transferOff = pending || mapOff;
+    const button = (key, attrs, iconName, label, enabled) => ({ key, enabled, html: primary => '<button type="button"' + (primary ? ' class="phone-primary"' : '') + ' ' + attrs + (enabled ? '' : ' disabled') + '>' + icon(iconName) + escape(label) + '</button>' });
+    const buttons = [
+      button('map', 'data-phone-action="map" data-id="' + id + '"', 'pin', 'Localizar', !mapOff),
+      button('help', 'data-phone-action="help" data-id="' + id + '"', 'spark', 'IAgo, me ajuda', true),
+      button('history', 'data-phone-action="history" data-id="' + id + '"', 'clock', 'Histórico', true),
+      button('transfer', 'data-phone-action="transfer" data-id="' + id + '"', 'swap', 'Alterar responsável', !transferOff),
+      state.lifecycleEnabled && button('lifecycle', 'data-phone-lifecycle="' + id + '"', 'wrench', 'Avaria e conserto', !pending)
+    ].filter(Boolean);
+    // O botão em destaque é o próximo passo da situação; se ele estiver bloqueado, o IAgo ajuda a entender.
+    const lead = st.primary ? buttons.find(entry => entry.key === st.primary && entry.enabled) || buttons.find(entry => entry.key === 'help') : null;
+    const ordered = lead ? [lead].concat(buttons.filter(entry => entry !== lead)) : buttons;
+    const owner = item.ownerEmail ? personName(item.ownerEmail) : 'Sem responsável';
+    const facts = (st.signalInNote ? '' : '<li class="phone-fact" title="' + escape(date(item.lastUpdate)) + '">' + icon(item.online ? 'wifi' : 'wifiOff') + escape(item.online ? 'Conectado agora' : item.lastUpdate ? 'Visto ' + window.VammoPhoneStatus.since(item.lastUpdate, Date.now()) : 'Nunca conectou') + '</li>') +
+      (item.battery == null ? '' : '<li class="phone-fact' + (st.batteryTone ? ' tone-' + st.batteryTone : '') + '" title="Bateria na última conexão">' + icon('battery') + escape(item.battery) + '%' + (st.batteryWord ? ' · bateria ' + st.batteryWord : '') + '</li>') +
+      st.extras.map(extra => '<li class="phone-flag tone-' + escape(extra.tone) + '">' + escape(extra.text) + '</li>').join('');
+    const lifeBlock = state.lifecycleEnabled && life && (life.status !== 'normal' || item.missingRegistration) ? '<div class="phone-life-state"><span>' + escape(life.id) + ' · ' + escape(CUSTODY_LABEL[life.custody] || '') + '</span>' + (life.incident ? '<span>' + escape(life.incident.note) + '</span>' : '') + (item.missingRegistration ? '<span>Cadastro não encontrado no Headwind. O patrimônio e o histórico foram preservados.</span>' : '') + '</div>' : '';
+    const spec = (label, value) => '<div><dt>' + escape(label) + '</dt><dd>' + escape(value) + '</dd></div>';
+    return '<article class="phone-card tone-' + escape(st.tone) + (pending ? ' phone-pending' : '') + '" data-status="' + escape(st.key) + '">' +
+      '<div class="phone-state"><span class="phone-state-icon">' + icon(st.icon) + '</span><div><strong>' + escape(st.label) + '</strong>' + (st.note ? '<span>' + escape(st.note) + '</span>' : '') + '</div></div>' +
+      '<div class="phone-card-body">' +
+      '<div class="phone-card-head"><h2>Celular ' + id + '</h2><span class="phone-base">' + escape(item.base || 'Sem equipe') + '</span></div>' +
+      '<div class="phone-owner">' + icon('user') + '<div><strong>' + escape(owner) + '</strong>' + (item.ownerEmail && owner !== item.ownerEmail ? '<span>' + escape(item.ownerEmail) + '</span>' : '') + '</div></div>' +
+      (facts ? '<ul class="phone-facts">' + facts + '</ul>' : '') +
+      (lifeStage(item) === 'collect' ? '<div class="phone-offboarding' + (item.offboarding.overdue ? ' is-late' : '') + '"><p>' + escape(collectText(item.offboarding)) + '</p><button type="button" class="phone-primary" data-phone-lifecycle="' + id + '" data-life-start="collect" ' + (pending || item.lifecyclePending ? 'disabled' : '') + '>Recolher celular</button></div>' : '') +
+      lifeBlock +
+      (pending ? '<div class="phone-pending-note"><p>Atualização em conferência. A entrega não precisa ser repetida.</p>' + (pending.canReconcile !== false ? '<button type="button" data-phone-action="reconcile" data-id="' + id + '">Conferir atualização</button>' : '<p>Aguardando conferência por ' + escape(pending.actorEmail) + '.</p>') + '</div>' : '') +
+      (item.nameSyncPending ? '<p class="phone-warning">O nome foi atualizado no Headwind e aguarda sincronização no aparelho. Conecte o celular e atualize o Headwind.</p>' : '') +
+      (st.next ? '<p class="phone-next"><strong>O que fazer:</strong> ' + escape(st.next) + '</p>' : '') +
+      '<div class="phone-actions' + (lead ? ' has-lead' : '') + '">' + ordered.map(entry => entry.html(entry === lead)).join('') + '</div>' +
+      (state.automaticDeviceNames && item.needsNameUpdate && item.ownerEmail && !pending && !item.lifecyclePending && !item.lifecycleUnavailable && item.syncStatus === 'confirmed' ? '<button type="button" class="phone-name-sync" data-phone-action="syncName" data-id="' + id + '">Atualizar nome pelo e-mail</button>' : '') +
+      '<details class="phone-specs"><summary>Dados do aparelho</summary><dl>' +
+        spec('Nome no Headwind', item.number || 'Cadastro Headwind') + spec('Vínculo', labels[item.responsibilityStatus] || 'Conferir cadastro') +
+        spec('Serial', item.serial || 'Não informado') + spec('IMEI', item.imei || 'Não informado') +
+        spec('Última conexão', date(item.lastUpdate)) + spec('Bateria', item.battery == null ? 'Não informada' : item.battery + '% na última conexão') +
+        (life ? spec('Patrimônio', life.id + ' · ' + (CUSTODY_LABEL[life.custody] || '')) : '') +
+        spec('Última posição', hasLocation ? date(item.locTs) + ' · ' + (item.locFonte || 'Origem não informada') : 'Consultada ao abrir Localizar') +
+      '</dl></details></div></article>';
   }
   function changeBase() { render(); }
   function closeDialog(id = 'phones-dialog') { const dialog = $(id); if (dialog?.open) dialog.close(); if (id === 'phones-map') {state.mapRequest++;$('phones-map-content').replaceChildren();} }
@@ -494,6 +556,7 @@
     const close = event.target.closest('[data-close]'); if (close) { if (!state.submitting) closeDialog(close.dataset.close); return; }
     const enroll = event.target.closest('[data-phone-enroll]'); if (enroll) { if (!enroll.disabled) enrollForm(); return; }
     const tile = event.target.closest('[data-phone-board]'); if (tile) { showStage(tile.dataset.phoneBoard, tile.dataset.base); return; }
+    const triage = event.target.closest('[data-phone-triage]'); if (triage) { if (!triage.disabled) { state.triage = state.triage === triage.dataset.phoneTriage ? '' : triage.dataset.phoneTriage; render(); } return; }
     const remove = event.target.closest('[data-approver-remove]');
     if (remove && !remove.disabled) { saveApprover({ role: remove.dataset.role, base: remove.dataset.base, email: remove.dataset.email, remove: true }, 'Cadastro removido. ' + remove.dataset.email + ' deixa de aprovar avarias.'); return; }
     const action = event.target.closest('[data-phone-action]');

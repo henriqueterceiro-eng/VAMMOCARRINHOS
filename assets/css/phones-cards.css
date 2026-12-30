@@ -1,0 +1,87 @@
+/* Cards da Gestão de celulares (30/12/2026): a situação em uma palavra e uma cor no topo,
+ * o que fazer e um único botão em destaque quando há o que resolver. Cor sempre com texto. */
+.phones-triage .tone-danger, .phone-card.tone-danger, .phone-fact.tone-danger, .phone-flag.tone-danger { --tone: #d6363e; --tone-bg: #fdf0f0; --tone-ink: #a32a31; --tone-line: #f3c4c6; }
+.phones-triage .tone-warning, .phone-card.tone-warning, .phone-fact.tone-warning, .phone-flag.tone-warning { --tone: #e8900c; --tone-bg: #fff6e6; --tone-ink: #8a5508; --tone-line: #f3d29b; }
+.phones-triage .tone-info, .phone-card.tone-info, .phone-fact.tone-info, .phone-flag.tone-info { --tone: #00b4e5; --tone-bg: #eaf7fc; --tone-ink: #00678e; --tone-line: #b8e3f2; }
+.phones-triage .tone-neutral, .phone-card.tone-neutral, .phone-fact.tone-neutral, .phone-flag.tone-neutral { --tone: #8a9bab; --tone-bg: #f1f4f7; --tone-ink: #4a6072; --tone-line: #dde5ec; }
+.phones-triage .tone-ok, .phone-card.tone-ok, .phone-fact.tone-ok, .phone-flag.tone-ok { --tone: #1f9d63; --tone-bg: #ebf7f0; --tone-ink: #18734b; --tone-line: #bfe3cf; }
+
+/* Filtros rápidos */
+.phones-triage { display: flex; flex-wrap: wrap; gap: 8px; margin: -6px 0 20px; }
+.phones-triage button { --tone: #8a9bab; --tone-bg: #edf3f7; --tone-ink: #365267; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 7px 8px 7px 12px; border: 1px solid #cfdbe3; border-radius: 999px; background: #fff; color: #163247; font: 600 14px/1.1 Barlow, Arial, sans-serif; cursor: pointer; }
+.phones-triage button i { width: 10px; height: 10px; border-radius: 50%; background: var(--tone); flex: 0 0 10px; }
+.phones-triage button b { min-width: 28px; padding: 4px 8px; border-radius: 999px; background: var(--tone-bg); color: var(--tone-ink); font-weight: 700; text-align: center; }
+.phones-triage button[aria-pressed="true"] { background: #102b40; border-color: #102b40; color: #fff; }
+.phones-triage button[aria-pressed="true"] b { background: #fff; color: #102b40; }
+.phones-triage button:disabled { opacity: .45; cursor: default; }
+.phones-triage button:focus-visible, .phone-card button:focus-visible, .phone-specs summary:focus-visible { outline: 3px solid #00b4e5; outline-offset: 2px; }
+
+/* Card */
+.phone-card { --tone: #8a9bab; --tone-bg: #f1f4f7; --tone-ink: #4a6072; --tone-line: #dde5ec; display: flex; flex-direction: column; padding: 0; overflow: hidden; border: 1px solid var(--tone-line); border-left: 6px solid var(--tone); }
+.phone-card.phone-pending { border-color: #d6ad69; border-left-color: var(--tone); }
+.phone-state { display: flex; align-items: center; gap: 12px; padding: 14px 18px; background: var(--tone-bg); color: var(--tone-ink); }
+.phone-state-icon { display: grid; place-items: center; width: 36px; height: 36px; flex: 0 0 36px; border-radius: 50%; background: var(--tone); color: #fff; }
+.phone-state-icon .phone-icon { width: 20px; height: 20px; stroke-width: 2.4; }
+.phone-state strong { display: block; font-size: 18px; line-height: 1.15; font-weight: 700; letter-spacing: .1px; }
+.phone-state span:not(.phone-state-icon) { display: block; margin-top: 2px; font-size: 14px; line-height: 1.35; }
+.phone-card.tone-ok .phone-state { padding: 10px 18px; }
+.phone-card.tone-ok .phone-state-icon { width: 28px; height: 28px; flex-basis: 28px; }
+.phone-card.tone-ok .phone-state-icon .phone-icon { width: 16px; height: 16px; }
+.phone-card.tone-ok .phone-state strong { font-size: 16px; }
+.phone-card-body { display: grid; gap: 12px; padding: 16px 18px 14px; }
+.phone-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.phone-card .phone-card-head h2 { margin: 0; font-size: 22px; }
+.phone-base { flex-shrink: 0; padding: 4px 10px; border-radius: 999px; background: #edf3f7; color: #365267; font-size: 13px; font-weight: 600; }
+.phone-card .phone-owner { display: flex; align-items: flex-start; gap: 10px; margin: 0; }
+.phone-owner > .phone-icon { width: 20px; height: 20px; margin-top: 2px; color: #5b7081; flex: 0 0 20px; }
+.phone-owner div { display: grid; gap: 2px; min-width: 0; }
+.phone-owner strong { font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
+.phone-owner span { font-size: 13px; color: #5b7081; overflow-wrap: anywhere; }
+.phone-facts { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.phone-fact, .phone-flag { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 4px 10px; border-radius: 7px; background: #f1f4f7; color: #365267; font-size: 13px; line-height: 1.25; }
+.phone-fact.tone-danger, .phone-fact.tone-warning, .phone-flag { background: var(--tone-bg); color: var(--tone-ink); font-weight: 600; }
+.phone-fact .phone-icon { width: 16px; height: 16px; flex: 0 0 16px; }
+.phone-next { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--tone-bg); color: #163247; font-size: 14px; line-height: 1.45; }
+.phone-next strong { color: var(--tone-ink); }
+.phone-card .phone-offboarding, .phone-card .phone-warning, .phone-card .phone-pending-note { margin-bottom: 0; }
+.phone-card .phone-life-state { padding: 10px 0; }
+
+/* Ações: o próximo passo vem primeiro e em destaque; o resto fica em botões discretos de mesmo tamanho. */
+.phone-card .phone-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 2px; }
+.phone-card .phone-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 9px 10px; border: 1px solid #cfdbe3; border-radius: 9px; background: #fff; color: #163247; font: 600 14px/1.15 Barlow, Arial, sans-serif; text-align: center; cursor: pointer; }
+.phone-card .phone-actions button:hover:not(:disabled) { border-color: #007ca8; color: #00678e; }
+.phone-card .phone-actions button:disabled { opacity: .5; cursor: not-allowed; }
+.phone-card .phone-actions .phone-primary { grid-column: 1 / -1; min-height: 48px; background: #007ca8; border-color: #007ca8; color: #fff; font-size: 15px; }
+.phone-card .phone-actions .phone-primary:hover:not(:disabled) { background: #00678e; color: #fff; }
+/* Botão que sobra sozinho na última linha ocupa a linha inteira (o destaque já ocupa a primeira). */
+.phone-card .phone-actions:not(.has-lead) button:last-child:nth-child(odd), .phone-card .phone-actions.has-lead button:last-child:nth-child(even) { grid-column: 1 / -1; }
+.phone-icon { width: 18px; height: 18px; flex: 0 0 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Dados do aparelho: fechados, para não competir com a situação. */
+.phone-specs { border-top: 1px solid #e3eaf0; padding-top: 8px; }
+.phone-specs summary { min-height: 36px; display: flex; align-items: center; gap: 6px; color: #365267; font-size: 13px; font-weight: 600; cursor: pointer; list-style: none; }
+.phone-specs summary::-webkit-details-marker { display: none; }
+.phone-specs summary::before { content: ''; width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform .15s; }
+.phone-specs[open] summary::before { transform: rotate(45deg); }
+.phone-specs dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 14px; margin: 8px 0 4px; }
+.phone-specs dt { color: #5b7081; font-size: 11px; margin-bottom: 2px; }
+.phone-specs dd { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+
+@media (max-width: 720px) {
+  /* No celular os filtros ficam numa linha só, de arrastar para o lado; os de risco vêm primeiro. */
+  .phones-triage { flex-wrap: nowrap; overflow-x: auto; margin-inline: -4px; padding: 2px 4px 6px; scrollbar-width: thin; }
+  .phones-triage button { flex: 0 0 auto; }
+  /* Quadro por base: os três números lado a lado, em vez de três botões empilhados por base. */
+  .phones-board { padding: 14px; }
+  .phones-board-head p { font-size: 12px; }
+  .phones-board-grid { grid-template-columns: 1fr; gap: 8px; }
+  .phones-board-tile { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 10px; }
+  .phones-board-tile h3, .phones-board-tile p { grid-column: 1 / -1; }
+  .phones-board-tile button { flex-direction: column; align-items: flex-start; gap: 2px; min-height: 66px; padding: 6px 8px; font-size: 12px; line-height: 1.2; }
+  .phones-board-tile button strong { font-size: 20px; }
+  .phone-card { padding: 0; }
+  .phone-state { padding: 13px 15px; }
+  .phone-card.tone-ok .phone-state { padding: 9px 15px; }
+  .phone-card-body { padding: 14px 15px 12px; }
+  .phone-card .phone-actions button { font-size: 13px; padding: 9px 6px; }
+}

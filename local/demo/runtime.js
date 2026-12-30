@@ -77,7 +77,9 @@
     const app=phoneApp();
     if(input._action==='phones.list'){
       const devices=app.list(user).filter(d=>!base||d.base===base);
-      devices.forEach(d=>{const pending=Object.values(state.operations).find(op=>op.deviceId===d.deviceId&&op.state==='pending');if(pending)d.pending={id:pending.id,actorEmail:pending.actorEmail,canReconcile:user.central||pending.actorSub===user.sub}});
+      // Os mesmos alertas do IAgo por aparelho, como o servidor (phonesCardAlerts_): o card mostra o pior.
+      const cardAlerts=AgentDomain.phoneAlertsByDevice(app.list({central:true,bases:PhonesDomain.BASES||user.bases}),state.people,Date.now(),state.config.limits);
+      devices.forEach(d=>{d.alerts=cardAlerts[d.deviceId]||[];const pending=Object.values(state.operations).find(op=>op.deviceId===d.deviceId&&op.state==='pending');if(pending)d.pending={id:pending.id,actorEmail:pending.actorEmail,canReconcile:user.central||pending.actorSub===user.sub}});
       return {ok:true,devices,people:state.people.filter(p=>PhonesDomain.canSee(user,p.base)&&(!base||p.base===base)),actor:user,bases:user.bases,serverTime:new Date().toISOString(),locationCacheSeconds:300};
     }
     if(input._action==='phones.history')return {ok:true,history:app.history(user,input.deviceId)};
